@@ -1,312 +1,119 @@
-use std::collections::HashMap;
+mod engine;
 
-use bevy::prelude::*;
-use bevy::app::{PluginGroup, Update};
-use bevy::ecs::component::Component;
-use bevy::ecs::entity::Entity;
-use bevy::ecs::query::{With, Without};
-use bevy::ecs::resource::Resource;
-use bevy::ecs::schedule::IntoScheduleConfigs;
-use bevy::ecs::system::Query;
-use bevy::image::{ImageArrayLayout, ImageLoaderSettings, ImagePlugin};
-use bevy::input::ButtonInput;
-use bevy::input::keyboard::KeyCode;
-use bevy::math::{IVec2, NormedVectorSpace, Vec2, Vec3};
-use bevy::sprite_render::{TileData, TilemapChunk, TilemapChunkTileData};
-use bevy::{DefaultPlugins, app::{App, Startup}, asset::{AssetServer, Assets}, camera::Camera2d, ecs::system::{Commands, Res, ResMut},image::{TextureAtlas, TextureAtlasLayout}, math::UVec2, sprite::Sprite, utils::default};
+use bevy_app::{App, AppExit, Startup, Update};
+use bevy_ecs::prelude::*;
+use bevy_input::{ButtonInput, keyboard::KeyCode};
+use bevy_math::{Mat4, Vec2, Vec3, Vec4, vec2, vec4};
+use bytemuck::{Pod, Zeroable};
+use engine::*;
 
-use rand::{Rng, SeedableRng};
-use rand::rngs::StdRng;
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct V {
+    pos: Vec2,
+    uv: Vec2,
+}
+impl_vertex!(V { pos: F32x2, uv: F32x2 });
 
-const OFFSETS: [IVec2; 81] = [
-    IVec2::new(-4, -4), IVec2::new(-3, -4), IVec2::new(-2, -4), IVec2::new(-1, -4), IVec2::new(0, -4), IVec2::new(1, -4), IVec2::new(2, -4), IVec2::new(3, -4), IVec2::new(4, -4),
-    IVec2::new(-4, -3), IVec2::new(-3, -3), IVec2::new(-2, -3), IVec2::new(-1, -3), IVec2::new(0, -3), IVec2::new(1, -3), IVec2::new(2, -3), IVec2::new(3, -3), IVec2::new(4, -3),
-    IVec2::new(-4, -2), IVec2::new(-3, -2), IVec2::new(-2, -2), IVec2::new(-1, -2), IVec2::new(0, -2), IVec2::new(1, -2), IVec2::new(2, -2), IVec2::new(3, -2), IVec2::new(4, -2),
-    IVec2::new(-4, -1), IVec2::new(-3, -1), IVec2::new(-2, -1), IVec2::new(-1, -1), IVec2::new(0, -1), IVec2::new(1, -1), IVec2::new(2, -1), IVec2::new(3, -1), IVec2::new(4, -1),
-    IVec2::new(-4, 0), IVec2::new(-3, 0), IVec2::new(-2, 0), IVec2::new(-1, 0), IVec2::new(0, 0), IVec2::new(1, 0), IVec2::new(2, 0), IVec2::new(3, 0), IVec2::new(4, 0),
-    IVec2::new(-4, 1), IVec2::new(-3, 1), IVec2::new(-2, 1), IVec2::new(-1, 1), IVec2::new(0, 1), IVec2::new(1, 1), IVec2::new(2, 1), IVec2::new(3, 1), IVec2::new(4, 1),
-    IVec2::new(-4, 2), IVec2::new(-3, 2), IVec2::new(-2, 2), IVec2::new(-1, 2), IVec2::new(0, 2), IVec2::new(1, 2), IVec2::new(2, 2), IVec2::new(3, 2), IVec2::new(4, 2),
-    IVec2::new(-4, 3), IVec2::new(-3, 3), IVec2::new(-2, 3), IVec2::new(-1, 3), IVec2::new(0, 3), IVec2::new(1, 3), IVec2::new(2, 3), IVec2::new(3, 3), IVec2::new(4, 3),
-    IVec2::new(-4, 4), IVec2::new(-3, 4), IVec2::new(-2, 4), IVec2::new(-1, 4), IVec2::new(0, 4), IVec2::new(1, 4), IVec2::new(2, 4), IVec2::new(3, 4), IVec2::new(4, 4),
+const VERTS: [V; 4] = [
+    V { pos: vec2(-0.5, -0.5), uv: vec2(0.0, 1.0) },
+    V { pos: vec2(0.5, -0.5), uv: vec2(1.0, 1.0) },
+    V { pos: vec2(0.5, 0.5), uv: vec2(1.0, 0.0) },
+    V { pos: vec2(-0.5, 0.5), uv: vec2(0.0, 0.0) },
 ];
+const INDICES: [u32; 6] = [0, 1, 2, 2, 3, 0];
 
-const PLAYER_SPEED: f32 = 10.0;
-const PLAYER_MAX_HEALTH: f32 = 100.0;
-const BLOCKS_PER_CHUNK: UVec2 = UVec2::splat(8);
-const BLOCK_SIZE: UVec2 = UVec2::splat(32);
-const CHUNK_WHOLE_SIZE: UVec2 = UVec2::splat(8 * 32);
+/// A quad rajzolásához szükséges erőforrások.
+#[derive(Resource)]
+struct Quad {
+    shader: Shader,
+    vbo: Buffer,
+    ibo: Buffer,
+    atlas: Texture,
+    /// Ebbe rajzoljuk a jelenetet, majd textúraként kirakjuk a képernyőre.
+    target: RenderTarget,
+}
 
 fn main() {
-    println!("Hello, world!");
-
-    let mut app = App::new();
-    app.add_plugins(DefaultPlugins.set(ImagePlugin::default_nearest()))
-        .add_systems(Startup, (setup, setup_hp_bar))    
-        .add_systems(Update, (movement, enemy_damage))
-        .add_systems(Update, (camera_movement, enemy_movement).after(movement))
-        .add_systems(Update, (chunk_management).after(movement))
-        .add_systems(Update, update_hp_bar);
-    
-    app.insert_resource(GameState {
-        loaded: HashMap::new(),
-        player_pos: Vec2::new(0.0, 0.0),
-        player_health: PLAYER_MAX_HEALTH,
-        tileset: None,
-    }); 
-    app.insert_resource(GameRng(StdRng::from_os_rng()));
-    app.run();
+    App::new()
+        .insert_resource(WindowDesc { title: "quad".into(), ..default() })
+        .insert_resource(FrameLimiter { fps: None }) // vsync adja a ritmust
+        .add_plugins((AssetsPlugin, GraphicsPlugin, FrameLimiterPlugin))
+        .add_systems(Startup, setup)
+        .add_systems(Update, (quit_on_escape, draw_quad))
+        .run();
 }
 
-#[derive(Component)]
-struct Player {}
+fn setup(mut commands: Commands, gfx: Res<Graphics>, assets: Res<Assets>) {
+    let shader_path = assets.path("shaders/quad.wgsl").unwrap();
+    let shader = gfx.shader(ShaderSource::file(shader_path));
 
-#[derive(Component)]
-struct Enemy {
-    speed: f32, 
-    damage: f32,
-    shooter: bool, 
+    let image = assets.load_image("textures/atlas.png").unwrap_or_else(|e| panic!("{e}"));
+    let texture = gfx.texture(TextureDesc {
+        filter: Filter::Nearest,
+        wrap: Wrap::Clamp,
+        mips: Mips::None,
+        ..TextureDesc::from_image(&image)
+    });
+
+    gfx.state(State {
+        blend: Some(Blend::alpha()),
+        depth: Some(DepthState::default()), // Less teszt, mélységírással
+        ..default()
+    });
+
+    let target = gfx.render_target(RenderTargetDesc { size: bevy_math::uvec2(256, 256), ..default() });
+
+    commands.insert_resource(Quad {
+        shader,
+        atlas: texture,
+        target,
+        vbo: gfx.buffer(&VERTS, BufferDesc::vertex::<V>()),
+        ibo: gfx.buffer(&INDICES, BufferDesc::index()),
+    });
 }
 
-#[derive(Component)]
-struct Projectile {
-    lifetime: u16,
-    damage: f32,
-}
-
-fn camera_movement(
-    player: Query<&Transform, (With<Player>, Without<Camera2d>)>,
-    mut camera: Query<&mut Transform, With<Camera2d>>,
-) {
-    let Ok(player_transform) = player.single() else {return};
-    let Ok(mut camera_transform) = camera.single_mut() else {return};
-
-    let distance = player_transform.translation - camera_transform.translation;
-    let to_move = distance * 0.5;
-
-    if distance.length() > 0.01 {
-        camera_transform.translation += to_move;
-    } else {
-        camera_transform.translation = player_transform.translation;
+fn quit_on_escape(keys: Res<ButtonInput<KeyCode>>, mut exit: MessageWriter<AppExit>) {
+    if keys.just_pressed(KeyCode::Escape) {
+        exit.write(AppExit::Success);
     }
 }
 
-fn chunk_management(
-    mut game_state: ResMut<GameState>,
-    mut commands: Commands,
-    mut rng: ResMut<GameRng>
-) {
-    let player_chunk = game_state.player_pos.floor().as_ivec2();
-    
-    let stale: Vec<IVec2> = game_state
-        .loaded
-        .keys()
-        .filter(|chunk| (**chunk - player_chunk).abs().max_element() > 4)
-        .copied()
-        .collect();
+fn draw_quad(gfx: Res<Graphics>, quad: Res<Quad>, dt: Res<DeltaTime>, mut t: Local<f32>) {
+    *t += dt.as_secs_f32();
+    let shader = &quad.shader;
+    let draw = |gfx: &Graphics| gfx.draw_indexed(shader, &quad.vbo, &quad.ibo, INDICES.len() as u32);
 
-    for chunk in stale {
-        if let Some((_, entity)) = game_state.loaded.remove(&chunk) {
-            commands.entity(entity).despawn();
-        }
-    }
+    // 1. menet: a jelenet (két mélységi sorrendű quad) a 256x256-os targetbe.
+    gfx.render_to(&quad.target, |gfx| {
+        let proj = bevy_math::proj::orthographic(-1.0, 1.0, -1.0, 1.0, -10.0, 10.0);
+        gfx.clear(Clear { color: Some(vec4(0.10, 0.12, 0.25, 1.0)), ..default() });
+        shader.texture("albedo", &quad.atlas);
 
-    for offset in OFFSETS {
-        let absolute = player_chunk + offset;
-        if !game_state.loaded.contains_key(&absolute) {
-            load_chunk(absolute, &mut commands, &mut game_state, &mut rng); 
-        }
-    }
-}
+        let near = proj * Mat4::from_translation(Vec3::new(0.0, 0.0, 0.5)) * Mat4::from_rotation_z(*t)
+            * Mat4::from_scale(Vec3::splat(0.8));
+        shader.uniform("mvp", near);
+        shader.uniform("tint", Vec4::ONE);
+        draw(gfx);
 
- fn movement(
-    mut game_state: ResMut<GameState>,
-    mut player: Query<&mut Transform, With<Player>>,
-    keys: Res<ButtonInput<KeyCode>>,
-) {
-    let Ok(mut player_transform) = player.single_mut() else {return};
+        let far = proj * Mat4::from_translation(Vec3::new(0.0, 0.0, -0.5)) * Mat4::from_scale(Vec3::splat(1.6));
+        shader.uniform("mvp", far);
+        shader.uniform("tint", vec4(0.4, 0.9, 0.5, 1.0));
+        draw(gfx);
+    });
 
-    let mut input = Vec2::new(0.0, 0.0);
-
-    if keys.pressed(KeyCode::KeyW) { 
-        input.y += 1.0;
-    }
-    if keys.pressed(KeyCode::KeyA) { 
-        input.x -= 1.0;
-    }
-    if keys.pressed(KeyCode::KeyD) { 
-        input.x += 1.0;
-    }
-    if keys.pressed(KeyCode::KeyS) { 
-        input.y -= 1.0;
-    }
-
-    input = input.normalize_or_zero();
-
-    input.x *= PLAYER_SPEED;
-    input.y *= PLAYER_SPEED;
-
-    player_transform.translation += input.extend(0.0);
-    game_state.player_pos += input / CHUNK_WHOLE_SIZE.as_vec2();
-
-}
-
-fn enemy_movement(
-    mut game_state: ResMut<GameState>,
-    mut enemies: Query<(&Enemy, &mut Transform)>, 
-) {
-    for (enemy, mut transform) in enemies {
-        let dir = 
-            (game_state.player_pos * CHUNK_WHOLE_SIZE.as_vec2() 
-            - transform.translation.truncate()).normalize_or_zero();
-
-        transform.translation += (enemy.speed * dir).extend(0.0);
-
+    // 2. menet: a swapchainre három quad, amelyek a target színét textúraként mintavételezik.
+    let size = gfx.size();
+    let aspect = size.x as f32 / size.y as f32;
+    let proj = bevy_math::proj::orthographic(-aspect, aspect, -1.0, 1.0, -10.0, 10.0);
+    gfx.clear(Clear { color: Some(vec4(0.05, 0.05, 0.05, 1.0)), ..default() });
+    shader.texture("albedo", quad.target.color());
+    shader.uniform("tint", Vec4::ONE);
+    for (i, x) in [-1.1f32, 0.0, 1.1].into_iter().enumerate() {
+        let angle = if i == 1 { -*t * 0.5 } else { 0.0 };
+        let mvp = proj * Mat4::from_translation(Vec3::new(x * 0.8, 0.0, 0.0)) * Mat4::from_rotation_z(angle)
+            * Mat4::from_scale(Vec3::splat(0.7));
+        shader.uniform("mvp", mvp);
+        draw(&gfx);
     }
 }
-
-fn load_chunk(offset: IVec2, commands: &mut Commands, game_state: &mut GameState, rng: &mut GameRng) {
-    let tiles: Vec<Option<TileData>> = (0..64u16)
-        .map(|i| Some(TileData::from_tileset_index(rng.0.random_range(0..7))))
-        .collect();
-    let pos = offset.as_vec2() * CHUNK_WHOLE_SIZE.as_vec2();
-    let entity = commands.spawn((
-        TilemapChunk {
-            chunk_size: BLOCKS_PER_CHUNK,
-            tile_display_size: BLOCK_SIZE,
-            tileset: game_state.tileset.clone().unwrap(),   
-            ..default()
-        },
-        TilemapChunkTileData(tiles.clone()),
-        Transform::from_translation(pos.extend(0.0)),
-    )).id();
-
-    game_state.loaded.insert(offset, (true, entity));
- }
-
-
-#[derive(Resource)]
-struct GameState {
-    loaded: HashMap<IVec2, (bool, Entity)>,
-    player_pos: Vec2,
-    player_health: f32,
-    tileset: Option<Handle<Image>>,
-}
-
-#[derive(Resource)]
-struct GameRng(StdRng);
-
-fn setup( 
-    mut commands: Commands,
-    asset_server: Res<AssetServer>,
-    mut texture_atlas_layouts: ResMut<Assets<TextureAtlasLayout>>, 
-    mut game_state: ResMut<GameState>,
-    mut rng: ResMut<GameRng>
-) {
-
-    commands.spawn(Camera2d);
-
-    let texture = asset_server.load("textures/atlas.png");
-    let layout = TextureAtlasLayout::from_grid(UVec2::splat(32), 2, 2, None, None);
-    let texture_atlas_layout = texture_atlas_layouts.add(layout);
-
-    commands.spawn((
-        Sprite {
-            image: texture.clone(),
-            texture_atlas: Some(TextureAtlas {
-                layout: texture_atlas_layout.clone(),
-                index: 0,
-            }),
-            ..default()
-        },
-        Transform::from_scale(Vec3::splat(1.5)),
-        Player{},
-    ));
-
-
-    let tileset: Handle<Image> = asset_server
-        .load_builder()
-        .with_settings(|settings: &mut ImageLoaderSettings| {
-            settings.array_layout = Some(ImageArrayLayout::RowCount { rows: 7 });
-        })
-        .load("textures/tileset.png");
-
-    game_state.tileset = Some(tileset);
-
-    for offset in OFFSETS {
-        load_chunk(offset, &mut commands, &mut game_state, &mut rng);
-    }
-    game_state.player_pos = Vec2::splat(0.0);
-
-    commands.spawn((
-        Sprite {
-            image: texture.clone(),
-            texture_atlas: Some(TextureAtlas { layout: texture_atlas_layout.clone(), index: 1 }),
-            ..default()
-        },
-        Transform::from_scale(Vec3::splat(1.5)).with_translation(Vec3::new(0.0, -5.0, 0.0) * BLOCK_SIZE.extend(0).as_vec3()),
-        Enemy {
-            speed: 2.0,
-            damage: 10.0,
-            shooter: false
-        }
-    ));
-}
-
-#[derive(Component)]
-struct PlayerHpBar;
-
-fn setup_hp_bar(
-    mut commands: Commands
-) {
-    commands.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(20.0),
-            top: Val::Px(20.0),
-            width: Val::Px(200.0),
-            height: Val::Px(20.0),
-            ..default()
-        },
-        BackgroundColor(Color::srgb(0.9, 0.4, 0.3)),
-    ));
-
-    commands.spawn((
-        PlayerHpBar,
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(20.0),
-            top: Val::Px(20.0),
-            width: Val::Px(200.0),
-            height: Val::Px(20.0),
-            ..default()
-        },
-        BackgroundColor(Color::srgb(0.1, 0.8, 0.2)),
-    ));
-}
-
-fn update_hp_bar(
-    mut game_state: ResMut<GameState>,
-    mut bar: Query<&mut Node, With<PlayerHpBar>>,
-) {
-    let ratio = (game_state.player_health / PLAYER_MAX_HEALTH);
-    let Ok(mut node) = bar.single_mut() else {return}; 
-    node.width = Val::Px(200.0 * ratio);
-}
-
-fn enemy_damage(
-    mut game_state: ResMut<GameState>,
-    enemies: Query<(&Enemy, &mut Transform)>, 
-) {
-    for (enemy, transform) in enemies {
-        let distance = 
-            (game_state.player_pos * CHUNK_WHOLE_SIZE.as_vec2() 
-            - transform.translation.truncate()).length();
-
-        if distance <= (2 * BLOCK_SIZE.x) as f32 {
-            game_state.player_health -= enemy.damage;
-        }
-
-
-    }
-}
-
