@@ -1,0 +1,15 @@
+# Blokkok és csempék. Formátum: src/engine/blocks.rs
+tiles: tileset
+moss:         0,   0, 31,  31
+grass:        0,  32, 31,  63
+camp:         0,  64, 31,  95
+stone:        0,  96, 31, 127
+gravel:       0, 128, 31, 159
+bright_grass: 0, 160, 31, 191
+cobble:       0, 192, 31, 223
+
+blocks:
+Grass:  t: grass, nsew: moss, b: gravel
+Gravel: gravel
+Stone:  stone
+Cobble: cobble

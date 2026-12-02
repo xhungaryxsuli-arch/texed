@@ -1,90 +1,90 @@
+//! Chunk demó: dombos terep 16x3x16 chunkból.
+//! Nyilak, vagy bal/jobb egérgombbal húzás: nézelődés, WASD: mozgás, Space/Shift: fel/le, Ctrl: gyorsítás,
+//! F: blokk kiütése, G: blokk lerakása, Esc: kilépés.
+
 use bevy_app::{App, AppExit, Startup, Update};
 use bevy_ecs::prelude::*;
+use bevy_input::mouse::{MouseButton, MouseMotion};
 use bevy_input::{ButtonInput, keyboard::KeyCode};
-use bevy_math::Mat4;
-use bevy_math::{Vec2, Vec3, proj, vec4, vec2, vec3};
-use bytemuck::{Pod, Zeroable};
+use bevy_math::{IVec3, Mat4, Vec2, Vec3, ivec3, proj, vec2, vec3, vec4};
+use f::blocks;
 use f::engine::*;
-use f::impl_vertex;
 
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct V {
-    pos: Vec2,
-    uv: Vec2,
+blocks! {
+    pub enum Blocks { Grass, Gravel, Stone, Cobble }
 }
-impl_vertex!(V { pos: F32x2, uv: F32x2 });
 
-const VERTS: [V; 4] = [
-    V { pos: vec2(-0.5, -0.5), uv: vec2(0.0, 1.0) },
-    V { pos: vec2(0.5, -0.5), uv: vec2(1.0, 1.0) },
-    V { pos: vec2(0.5, 0.5), uv: vec2(1.0, 0.0) },
-    V { pos: vec2(-0.5, 0.5), uv: vec2(0.0, 0.0) },
-];
-
-const INDICES: [u16; 6] = [0, 1, 2, 2, 3, 0];
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct CubeV {
-    pos: Vec3,
-}
-impl_vertex!(CubeV { pos: F32x3 });
-
-const CUBE_VERTS: [CubeV; 8] = [
-    CubeV { pos: vec3(-0.5, -0.5, -0.5) },
-    CubeV { pos: vec3(0.5, -0.5, -0.5) },
-    CubeV { pos: vec3(0.5, 0.5, -0.5) },
-    CubeV { pos: vec3(-0.5, 0.5, -0.5) },
-    CubeV { pos: vec3(-0.5, -0.5, 0.5) },
-    CubeV { pos: vec3(0.5, -0.5, 0.5) },
-    CubeV { pos: vec3(0.5, 0.5, 0.5) },
-    CubeV { pos: vec3(-0.5, 0.5, 0.5) },
-];
-
-const CUBE_INDICES: [u16; 36] = [
-    0, 3, 2, 2, 1, 0, // hátsó (z-)
-    4, 5, 6, 6, 7, 4, // elülső (z+)
-    0, 4, 7, 7, 3, 0, // bal (x-)
-    1, 2, 6, 6, 5, 1, // jobb (x+)
-    0, 1, 5, 5, 4, 0, // alsó (y-)
-    3, 7, 6, 6, 2, 3, // felső (y+)
-];
-
-/// A quad rajzolásához szükséges erőforrások.
 #[derive(Resource)]
-struct AppState {
-    shader: Shader,
-    vbo: Buffer,
-    ibo: Buffer,
+struct Camera {
+    pos: Vec3,
+    yaw: f32,
+    pitch: f32,
+}
+
+impl Camera {
+    fn forward(&self) -> Vec3 {
+        vec3(self.yaw.cos() * self.pitch.cos(), self.pitch.sin(), self.yaw.sin() * self.pitch.cos())
+    }
 }
 
 fn main() {
     App::new()
-        .insert_resource(WindowDesc { title: "quad".into(), ..default() })
+        .insert_resource(WindowDesc { title: "chunks".into(), ..default() })
         .insert_resource(FrameLimiter { fps: None }) // vsync adja a ritmust
         .insert_resource(Assets::default())
-        .add_plugins((GraphicsPlugin, FrameLimiterPlugin))
+        .insert_resource(Camera { pos: vec3(0.0, 40.0, 0.0), yaw: 0.6, pitch: -0.35 })
+        .add_plugins((GraphicsPlugin, FrameLimiterPlugin, ChunksPlugin))
         .add_systems(Startup, setup)
-        .add_systems(Update, (quit_on_escape, draw_quad))
+        .add_systems(Update, (quit_on_escape, fly_camera, edit_blocks, report_loaded, draw).chain())
         .run();
 }
 
-fn setup(mut commands: Commands, gfx: Res<Graphics>, assets: Res<Assets>) {
-    let shader_path = assets.path("shaders/triangle.wgsl").unwrap();
-    let shader = gfx.shader(ShaderSource::file(shader_path));
+/// Domborzat: fű a tetején, alatta kavics, mélyebben kő.
+fn terrain(chunk: &mut Chunk) {
+    let origin = chunk.origin();
+    for x in 0..CHUNK_SIZE {
+        for z in 0..CHUNK_SIZE {
+            let wx = (origin.x + x as i32) as f32;
+            let wz = (origin.z + z as i32) as f32;
+            let height = (12.0 + 9.0 * (wx * 0.045).sin() * (wz * 0.038).cos() + 4.0 * (wx * 0.11 + wz * 0.07).sin())
+                as i32;
+            for y in 0..CHUNK_SIZE {
+                let wy = origin.y + y as i32;
+                let block = if wy > height {
+                    continue;
+                } else if wy == height {
+                    Blocks::Grass
+                } else if wy > height - 4 {
+                    Blocks::Gravel
+                } else {
+                    Blocks::Stone
+                };
+                chunk.set(bevy_math::uvec3(x, y, z), block);
+            }
+        }
+    }
+}
 
-    gfx.state(State {
-        depth: Some(DepthState::default()),
-        cull: Cull::Back,
-        ..default()
-    });
+fn setup(mut commands: Commands, gfx: Res<Graphics>, assets: Res<Assets>, mut chunks: ResMut<Chunks>) {
+    let table = assets.load_blocks::<Blocks>("blocks.txt").unwrap_or_else(|e| panic!("{e}"));
+    let textures = BlockTextures::new(&gfx, &table);
+    commands.insert_resource(ChunkRenderer::new(
+        &gfx,
+        &assets,
+        &table,
+        &textures,
+        ChunkRendererDesc { ambient_occlusion: true, ..default() },
+    ));
 
-    commands.insert_resource(AppState {
-        shader,
-        vbo: gfx.buffer(&CUBE_VERTS, BufferDesc::vertex::<CubeV>()),
-        ibo: gfx.buffer(&CUBE_INDICES, BufferDesc::index_u16()),
-    });
+    gfx.state(State { depth: Some(DepthState::default()), cull: Cull::Back, ..default() });
+
+    for x in -8..8 {
+        for y in -1..2 {
+            for z in -8..8 {
+                chunks.load(ivec3(x, y, z), terrain);
+            }
+        }
+    }
 }
 
 fn quit_on_escape(keys: Res<ButtonInput<KeyCode>>, mut exit: MessageWriter<AppExit>) {
@@ -93,17 +93,118 @@ fn quit_on_escape(keys: Res<ButtonInput<KeyCode>>, mut exit: MessageWriter<AppEx
     }
 }
 
-fn draw_quad(gfx: Res<Graphics>, state: Res<AppState>, t: Res<Time>) {
-    let aspect = gfx.size().x as f32 / gfx.size().y as f32;
-    let projection = proj::orthographic(-aspect, aspect, -1.0, 1.0, -1.0, 1.0);
-    state.shader.uniform("projection", projection);
-    state.shader.uniform("model", Mat4::from_euler(bevy_math::EulerRot::XYZ, 
-        t.elapsed_secs(), 
-        t.elapsed_secs() * 2.0, 
-        t.elapsed_secs() / 2.0
-    ));
-    state.shader.uniform("time", t.elapsed_secs());
+fn fly_camera(
+    mut cam: ResMut<Camera>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    mut motion: MessageReader<MouseMotion>,
+    dt: Res<DeltaTime>,
+) {
+    let dt = dt.0.as_secs_f32();
+    let dragging = mouse.any_pressed([MouseButton::Left, MouseButton::Right]);
+    let mut look = Vec2::ZERO;
+    for m in motion.read() {
+        if dragging {
+            look += m.delta * 0.004;
+        }
+    }
+    // Nyilak: 2 radián másodpercenként.
+    for (key, d) in [
+        (KeyCode::ArrowLeft, vec2(-1.0, 0.0)),
+        (KeyCode::ArrowRight, vec2(1.0, 0.0)),
+        (KeyCode::ArrowUp, vec2(0.0, -1.0)),
+        (KeyCode::ArrowDown, vec2(0.0, 1.0)),
+    ] {
+        if keys.pressed(key) {
+            look += d * 2.0 * dt;
+        }
+    }
+    cam.yaw += look.x;
+    cam.pitch = (cam.pitch - look.y).clamp(-1.5, 1.5);
+    let forward = cam.forward();
+    let flat = vec3(forward.x, 0.0, forward.z).normalize_or_zero();
+    let right = flat.cross(Vec3::Y);
+    let mut dir = Vec3::ZERO;
+    for (key, d) in [
+        (KeyCode::KeyW, flat),
+        (KeyCode::KeyS, -flat),
+        (KeyCode::KeyD, right),
+        (KeyCode::KeyA, -right),
+        (KeyCode::Space, Vec3::Y),
+        (KeyCode::ShiftLeft, -Vec3::Y),
+    ] {
+        if keys.pressed(key) {
+            dir += d;
+        }
+    }
+    let speed = if keys.pressed(KeyCode::ControlLeft) { 60.0 } else { 15.0 };
+    cam.pos += dir.normalize_or_zero() * speed * dt;}
 
-    gfx.draw_indexed(&state.shader, &state.vbo, &state.ibo, CUBE_INDICES.len() as u32);
+/// F: a nézett blokk kiütése, G: blokk lerakása elé. Egyszerű sugárléptetés, 8 blokkig.
+fn edit_blocks(
+    keys: Res<ButtonInput<KeyCode>>,
+    cam: Res<Camera>,
+    mut chunks: ResMut<Chunks>,
+    mut renderer: ResMut<ChunkRenderer>,
+) {
+    let (breaking, placing) = (keys.just_pressed(KeyCode::KeyF), keys.just_pressed(KeyCode::KeyG));
+    if !breaking && !placing {
+        return;
+    }
+    let forward = cam.forward();
+    let mut last_air = None;
+    let mut hit = None;
+    for i in 0..160 {
+        let p = (cam.pos + forward * (i as f32 * 0.05)).floor().as_ivec3();
+        if chunks.block(p).is_air() {
+            last_air = Some(p);
+        } else {
+            hit = Some(p);
+            break;
+        }
+    }
+    let target = match (breaking, hit, last_air) {
+        (true, Some(h), _) => Some((h, BlockId::AIR)),
+        (false, Some(_), Some(a)) => Some((a, Blocks::Cobble.into())),
+        _ => None,
+    };
+    if let Some((world, block)) = target {
+        set_block(&mut chunks, &mut renderer, world, block);
+    }
 }
-  
+
+/// Egy blokk átírása: chunk megkeresése, módosítás, újraépítés (a határon a szomszédoké is).
+fn set_block(chunks: &mut Chunks, renderer: &mut ChunkRenderer, world: IVec3, block: BlockId) {
+    let (pos, local) = world_to_chunk(world);
+    let Some(handle) = chunks.at(pos) else { return };
+    let Some(chunk) = chunks.get_mut(handle) else { return };
+    chunk.set(local, block);
+    renderer.set_dirty_around(chunks, world);
+}
+
+fn report_loaded(mut meshed: MessageReader<ChunkMeshLoaded>, chunks: Res<Chunks>, renderer: Res<ChunkRenderer>) {
+    if meshed.read().count() > 0 {
+        let (meshes, faces) = renderer.stats();
+        eprintln!("[chunks] betöltve: {}, mesh: {meshes}, face: {faces}", chunks.loaded());
+    }
+}
+
+fn draw(gfx: Res<Graphics>, cam: Res<Camera>, renderer: Res<ChunkRenderer>) {
+    gfx.clear(Clear { color: Some(vec4(0.55, 0.72, 0.9, 1.0)), ..default() });
+    let size = gfx.size().as_vec2();
+    let projection = proj::perspective(70f32.to_radians(), size.x / size.y.max(1.0), 0.1, 1000.0);
+    renderer.draw(&gfx, projection * look_to(cam.pos, cam.forward(), Vec3::Y));
+}
+
+/// Jobbkezes nézetmátrix (a bevy_math nem exportálja a glam `look_to_mat4`-et).
+fn look_to(eye: Vec3, dir: Vec3, up: Vec3) -> Mat4 {
+    let f = dir.normalize();
+    let s = f.cross(up).normalize();
+    let u = s.cross(f);
+    Mat4::from_cols(
+        vec4(s.x, u.x, -f.x, 0.0),
+        vec4(s.y, u.y, -f.y, 0.0),
+        vec4(s.z, u.z, -f.z, 0.0),
+        vec4(-s.dot(eye), -u.dot(eye), f.dot(eye), 1.0),
+    )
+}

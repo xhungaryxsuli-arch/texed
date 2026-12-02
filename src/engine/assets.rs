@@ -10,6 +10,7 @@
 //! }
 //! ```
 
+use super::blocks::{BlockKind, BlockTable};
 use super::internal::TextureDesc;
 use bevy_ecs::prelude::*;
 use bevy_math::UVec2;
@@ -104,6 +105,18 @@ impl Assets {
         let relative = relative.as_ref();
         let bytes = self.read(relative)?;
         Image::decode(&bytes).map_err(|message| AssetError { path: relative.to_owned(), message })
+    }
+
+    /// A blokkok és csempék leírása (`blocks.txt`), a `B` enum neveihez illesztve. Az atlasz a
+    /// `tiles: <név>` sorból jön, `textures/<név>.png`. Minden hibát egyszerre ad vissza, soronként.
+    /// Formátum: lásd a `blocks` modult.
+    pub fn load_blocks<B: BlockKind>(&self, relative: impl AsRef<Path>) -> Result<BlockTable, AssetError> {
+        let relative = relative.as_ref();
+        let text = self.read_string(relative)?;
+        BlockTable::parse::<B>(&text, |name| {
+            self.load_image(format!("textures/{name}.png")).map_err(|e| e.message)
+        })
+        .map_err(|errors| AssetError { path: relative.to_owned(), message: format!("\n  {}", errors.join("\n  ")) })
     }
 }
 

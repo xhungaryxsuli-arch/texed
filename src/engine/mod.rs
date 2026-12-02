@@ -6,11 +6,22 @@
 #![allow(dead_code)]
 
 mod assets;
+mod blocks;
+mod chunk_renderer;
+mod chunks;
 pub(crate) mod internal;
 pub mod wgsl;
 
 #[allow(unused_imports)]
 pub use assets::{AssetError, Assets, Image};
+#[allow(unused_imports)]
+pub use blocks::{BlockId, BlockKind, BlockTable, Side, TileId, TileRect};
+#[allow(unused_imports)]
+pub use chunk_renderer::{
+    BlockTextures, ChunkMeshLoaded, ChunkMeshUnloaded, ChunkRenderer, ChunkRendererDesc, Face, build_faces,
+};
+#[allow(unused_imports)]
+pub use chunks::{CHUNK_SIZE, CHUNK_VOLUME, Chunk, ChunkHandle, ChunkLoaded, ChunkUnloaded, Chunks, ChunksPlugin, world_to_chunk};
 
 #[allow(unused_imports)]
 pub use internal::{
