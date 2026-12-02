@@ -17,6 +17,6 @@ pub use internal::{
     AttribFormat, Blend, BlendFactor, BlendOp, Buffer, BufferDesc, BufferUsage, Clear, Compare, Cull, Cursor,
     DeltaTime, DepthState, DrawDesc, DrawIndexedIndirectCommand, DrawIndirectCommand, Indirect, Filter, Format, FrameLimiter, FrameLimiterPlugin, FrontFace, Graphics,
     GraphicsPlugin, IndexType, Mips, RenderTarget, RenderTargetDesc, Shader, ShaderSource, State, TextInput, Texture, TextureDesc,
-    Topology, Vertex, VertexAttrib, VertexLayout, VertexRate, WindowDesc, WindowFocused, WindowResized, Wrap,
+    Time, Topology, Vertex, VertexAttrib, VertexLayout, VertexRate, WindowDesc, WindowFocused, WindowResized, Wrap,
     default,
 };

@@ -12,7 +12,7 @@ mod target;
 mod vertex;
 mod window;
 
-pub use frame_limiter::{DeltaTime, FrameLimiter, FrameLimiterPlugin};
+pub use frame_limiter::{DeltaTime, FrameLimiter, FrameLimiterPlugin, Time};
 pub use graphics::{Graphics, GraphicsPlugin};
 pub use input::{Cursor, TextInput, WindowFocused, WindowResized};
 pub use pipeline::{Blend, BlendFactor, BlendOp, Compare, Cull, DepthState, FrontFace, State, Topology};
