@@ -186,7 +186,7 @@ pub struct State {
 pub(super) fn create_pipeline(
     dev: &Device,
     shader: &ShaderInner,
-    layout: Option<&VertexLayout>,
+    layouts: &[&VertexLayout],
     state: &State,
     color_format: vk::Format,
     depth_format: vk::Format,
@@ -202,29 +202,29 @@ pub(super) fn create_pipeline(
             .name(&shader.fs_name),
     ];
 
-    let binding_descs;
-    let attrib_descs;
-    let mut vertex_input = vk::PipelineVertexInputStateCreateInfo::default();
-    if let Some(layout) = layout {
-        binding_descs = [vk::VertexInputBindingDescription {
-            binding: 0,
+    // Minden vertex buffer külön binding; a shader location-jei folyamatosan számozódnak a buffereken át.
+    let mut binding_descs = Vec::new();
+    let mut attrib_descs = Vec::new();
+    let mut base_location = 0u32;
+    for (binding, layout) in layouts.iter().enumerate() {
+        binding_descs.push(vk::VertexInputBindingDescription {
+            binding: binding as u32,
             stride: layout.stride,
-            input_rate: vk::VertexInputRate::VERTEX,
-        }];
-        attrib_descs = layout
-            .attribs
-            .iter()
-            .map(|a| vk::VertexInputAttributeDescription {
-                location: a.location,
-                binding: 0,
+            input_rate: layout.rate.vk(),
+        });
+        for a in &layout.attribs {
+            attrib_descs.push(vk::VertexInputAttributeDescription {
+                location: base_location + a.location,
+                binding: binding as u32,
                 format: a.format.vk(),
                 offset: a.offset,
-            })
-            .collect::<Vec<_>>();
-        vertex_input = vertex_input
-            .vertex_binding_descriptions(&binding_descs)
-            .vertex_attribute_descriptions(&attrib_descs);
+            });
+        }
+        base_location += layout.attribs.len() as u32;
     }
+    let vertex_input = vk::PipelineVertexInputStateCreateInfo::default()
+        .vertex_binding_descriptions(&binding_descs)
+        .vertex_attribute_descriptions(&attrib_descs);
 
     let topology = match state.topology {
         Topology::Triangles => vk::PrimitiveTopology::TRIANGLE_LIST,

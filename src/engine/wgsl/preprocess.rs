@@ -33,7 +33,18 @@ pub struct Origin {
 pub struct Preprocessed {
     pub text: String,
     pub files: Vec<String>,
+    /// A fájlok eredeti tartalma (a `files` indexeivel).
+    pub sources: Vec<String>,
     line_origins: Vec<Origin>,
+}
+
+/// Egy kimeneti pozíció az eredeti forrásban.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Located {
+    pub file: String,
+    pub line: u32,
+    /// 1-től számolt oszlop és hossz, csak akkor, ha a sor az előfeldolgozás után is azonos az eredetivel.
+    pub column: Option<(u32, u32)>,
 }
 
 impl Preprocessed {
@@ -41,6 +52,19 @@ impl Preprocessed {
     pub fn origin(&self, line: u32) -> Option<(&str, u32)> {
         let o = self.line_origins.get(line.checked_sub(1)? as usize)?;
         Some((self.files.get(o.file as usize)?.as_str(), o.line))
+    }
+
+    /// A kimenet `line`/`column` pozíciójának (hossza `length`) megfelelő hely az eredeti fájlban.
+    /// Az oszlopot csak akkor adja vissza, ha a sor az átírás nélkül maradt.
+    pub fn locate(&self, line: u32, column: u32, length: u32) -> Option<Located> {
+        let o = self.line_origins.get(line.checked_sub(1)? as usize)?;
+        let original = self.sources.get(o.file as usize)?.lines().nth(o.line as usize - 1)?;
+        let generated = self.text.lines().nth(line as usize - 1)?;
+        Some(Located {
+            file: self.files.get(o.file as usize)?.clone(),
+            line: o.line,
+            column: (original == generated).then_some((column, length.max(1))),
+        })
     }
 }
 
@@ -59,7 +83,7 @@ impl fmt::Display for PreprocessError {
 
 impl std::error::Error for PreprocessError {}
 
-type Resolver<'a> = dyn FnMut(&Path) -> std::io::Result<String> + 'a;
+pub type Resolver<'a> = dyn FnMut(&Path) -> std::io::Result<String> + 'a;
 
 /// Előfeldolgozás. A `root_name` a gyökérforrás megjelenített neve és (include-feloldáshoz) útvonala.
 pub fn preprocess(
@@ -68,17 +92,18 @@ pub fn preprocess(
     resolve: &mut Resolver,
 ) -> Result<Preprocessed, PreprocessError> {
     let mut files = vec![root_name.to_owned()];
+    let mut sources = vec![root_source.to_owned()];
     let mut seen = HashSet::new();
     seen.insert(PathBuf::from(root_name));
     let mut lines = Vec::new();
-    expand_includes(root_source, 0, Path::new(root_name), resolve, &mut files, &mut seen, &mut lines)?;
+    expand_includes(root_source, 0, Path::new(root_name), resolve, &mut files, &mut sources, &mut seen, &mut lines)?;
 
     let joined: String = lines.iter().map(|(text, _)| format!("{text}\n")).collect();
     let origins: Vec<Origin> = lines.iter().map(|(_, o)| *o).collect();
     let tokens = tokenize(&joined, &origins);
 
     let transformed = transform(&tokens, &files)?;
-    Ok(render(&transformed, files))
+    Ok(render(&transformed, files, sources))
 }
 
 // ======================================================================================
@@ -100,6 +125,7 @@ fn expand_includes(
     path: &Path,
     resolve: &mut Resolver,
     files: &mut Vec<String>,
+    sources: &mut Vec<String>,
     seen: &mut HashSet<PathBuf>,
     out: &mut Vec<(String, Origin)>,
 ) -> Result<(), PreprocessError> {
@@ -123,7 +149,8 @@ fn expand_includes(
         })?;
         let child_id = files.len() as u32;
         files.push(child_path.display().to_string());
-        expand_includes(&child_source, child_id, &child_path, resolve, files, seen, out)?;
+        sources.push(child_source.clone());
+        expand_includes(&child_source, child_id, &child_path, resolve, files, sources, seen, out)?;
         out.push((String::new(), origin));
     }
     Ok(())
@@ -430,7 +457,7 @@ fn parse_struct(
     Ok(end + 1)
 }
 
-fn render(tokens: &[Token], files: Vec<String>) -> Preprocessed {
+fn render(tokens: &[Token], files: Vec<String>, sources: Vec<String>) -> Preprocessed {
     let mut text = String::new();
     let mut line_origins = Vec::new();
     let mut current: Option<Origin> = None;
@@ -449,7 +476,7 @@ fn render(tokens: &[Token], files: Vec<String>) -> Preprocessed {
         }
     }
     line_origins.push(current.unwrap_or(Origin { file: 0, line: 1 }));
-    Preprocessed { text, files, line_origins }
+    Preprocessed { text, files, sources, line_origins }
 }
 
 #[cfg(test)]
@@ -549,6 +576,17 @@ mod tests {
         let line_of = |needle: &str| out.text.lines().position(|l| l.contains(needle)).unwrap() as u32 + 1;
         assert_eq!(out.origin(line_of("two")), Some(("lib.wgsl", 2)));
         assert_eq!(out.origin(line_of("after")), Some(("main.wgsl", 2)));
+    }
+
+    #[test]
+    fn locate_gives_a_column_only_for_unchanged_lines() {
+        let src = "fn a() {}\nstruct S { struct I { x: f32 } y: S::I }\nfn b() { let z = 1; }";
+        let out = run(src, &[]).unwrap();
+        let line_of = |needle: &str| out.text.lines().position(|l| l.contains(needle)).unwrap() as u32 + 1;
+        let b = out.locate(line_of("fn b"), 5, 1).unwrap();
+        assert_eq!((b.file.as_str(), b.line, b.column), ("main.wgsl", 3, Some((5, 1))));
+        let s = out.locate(line_of("y: S__I"), 3, 1).unwrap();
+        assert_eq!((s.line, s.column), (2, None));
     }
 
     #[test]

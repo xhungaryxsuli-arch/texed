@@ -47,11 +47,34 @@ pub struct VertexAttrib {
     pub offset: u32,
 }
 
+/// Hányadik elemenként lép a vertex buffer olvasása.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum VertexRate {
+    /// Vertexenként (alapértelmezett).
+    #[default]
+    Vertex,
+    /// Példányonként (instancing).
+    Instance,
+}
+
+impl VertexRate {
+    pub(super) fn vk(self) -> vk::VertexInputRate {
+        match self {
+            Self::Vertex => vk::VertexInputRate::VERTEX,
+            Self::Instance => vk::VertexInputRate::INSTANCE,
+        }
+    }
+}
+
 /// Egy vertex buffer felépítése. A pipeline kulcsának része.
+///
+/// Több vertex buffer esetén a shader `@location`-jei **folyamatosan** számozódnak a buffereken át,
+/// a draw-nak átadott sorrendben: az első buffer attribútumai 0-tól, a másodikéi ott folytatva.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct VertexLayout {
     pub stride: u32,
     pub attribs: Vec<VertexAttrib>,
+    pub rate: VertexRate,
 }
 
 /// Vertex típus. A layoutot az `impl_vertex!` makró generálja a mezőkből.
@@ -81,7 +104,11 @@ macro_rules! impl_vertex {
                     location += 1;
                 )+
                 let _ = location;
-                $crate::engine::VertexLayout { stride: ::std::mem::size_of::<$ty>() as u32, attribs }
+                $crate::engine::VertexLayout {
+                    stride: ::std::mem::size_of::<$ty>() as u32,
+                    attribs,
+                    rate: $crate::engine::VertexRate::Vertex,
+                }
             }
         }
     };

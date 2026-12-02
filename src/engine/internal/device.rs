@@ -18,7 +18,7 @@ pub enum Dead {
     Shader {
         vert: vk::ShaderModule,
         frag: vk::ShaderModule,
-        set_layout: vk::DescriptorSetLayout,
+        set_layouts: Vec<vk::DescriptorSetLayout>,
         pipeline_layout: vk::PipelineLayout,
     },
 }
@@ -37,6 +37,8 @@ pub struct Device {
     /// A queue külső szinkront igényel: submit/present/feltöltés előtt ezt kell zárolni.
     pub queue_lock: Mutex<()>,
     pub limits: vk::PhysicalDeviceLimits,
+    /// A bekapcsolt alap-feature-ök (pl. `multi_draw_indirect`).
+    pub features: vk::PhysicalDeviceFeatures,
     frame: AtomicU64,
     graveyard: Mutex<Vec<(u64, Dead)>>,
     /// Eldobott shader-változatok azonosítói: a renderer törli a hozzájuk tartozó pipeline-okat.
@@ -183,11 +185,30 @@ impl Device {
         let mut f13 = vk::PhysicalDeviceVulkan13Features::default()
             .dynamic_rendering(true)
             .synchronization2(true);
+
+        // Az alap-feature-ök közül azt kapcsoljuk be, amit a GPU tud és az API-nk használ.
+        let supported = unsafe { instance.get_physical_device_features(physical) };
+        let on = |flag: vk::Bool32| if flag == vk::TRUE { vk::TRUE } else { vk::FALSE };
+        let features = vk::PhysicalDeviceFeatures {
+            sampler_anisotropy: on(supported.sampler_anisotropy),
+            fill_mode_non_solid: on(supported.fill_mode_non_solid),
+            depth_clamp: on(supported.depth_clamp),
+            depth_bias_clamp: on(supported.depth_bias_clamp),
+            independent_blend: on(supported.independent_blend),
+            multi_draw_indirect: on(supported.multi_draw_indirect),
+            draw_indirect_first_instance: on(supported.draw_indirect_first_instance),
+            // Shaderből írható storage buffer vertex és fragment szinten.
+            vertex_pipeline_stores_and_atomics: on(supported.vertex_pipeline_stores_and_atomics),
+            fragment_stores_and_atomics: on(supported.fragment_stores_and_atomics),
+            ..Default::default()
+        };
+        let mut features2 = vk::PhysicalDeviceFeatures2::default().features(features).push_next(&mut f13);
+
         let device_extensions = [khr::swapchain::NAME.as_ptr()];
         let device_info = vk::DeviceCreateInfo::default()
             .queue_create_infos(&queue_infos)
             .enabled_extension_names(&device_extensions)
-            .push_next(&mut f13);
+            .push_next(&mut features2);
         let device = unsafe { instance.create_device(physical, &device_info, None)? };
         let queue = unsafe { device.get_device_queue(queue_family, 0) };
 
@@ -213,6 +234,7 @@ impl Device {
             queue_family,
             queue_lock: Mutex::new(()),
             limits,
+            features,
             frame: AtomicU64::new(0),
             graveyard: Mutex::new(Vec::new()),
             retired_shaders: Mutex::new(Vec::new()),
@@ -317,9 +339,11 @@ impl Device {
                 let _ = self.allocator.lock().unwrap().as_mut().unwrap().free(allocation);
             }
             Dead::Pipeline(pipeline) => unsafe { d.destroy_pipeline(pipeline, None) },
-            Dead::Shader { vert, frag, set_layout, pipeline_layout } => unsafe {
+            Dead::Shader { vert, frag, set_layouts, pipeline_layout } => unsafe {
                 d.destroy_pipeline_layout(pipeline_layout, None);
-                d.destroy_descriptor_set_layout(set_layout, None);
+                for layout in set_layouts {
+                    d.destroy_descriptor_set_layout(layout, None);
+                }
                 d.destroy_shader_module(vert, None);
                 d.destroy_shader_module(frag, None);
             },

@@ -3,7 +3,8 @@ use super::depth::{DEPTH_FORMAT, DepthBuffer};
 use super::device::{Dead, Device, FRAMES_IN_FLIGHT};
 use super::pipeline::{State, create_pipeline};
 use super::resources::{Buffer, Mips, Texture, TextureDesc};
-use super::shader::{BindingKind, Shader};
+use super::shader::Shader;
+use crate::engine::wgsl::analyze::BindingKind;
 use super::swapchain::{Swapchain, color_range};
 use super::target::RenderTarget;
 use super::vertex::VertexLayout;
@@ -36,37 +37,77 @@ struct FrameData {
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct PipelineKey {
     shader: u64,
-    layout: Option<VertexLayout>,
+    layouts: Vec<VertexLayout>,
     state: State,
     color_format: vk::Format,
     /// `UNDEFINED`, ha a pass-nak nincs mélységi csatolmánya.
     depth_format: vk::Format,
 }
 
+/// A GPU-n tárolt rajzolási parancsok forrása (`glMultiDrawArraysIndirect`).
+#[derive(Clone, Copy)]
+pub struct Indirect<'a> {
+    /// `BufferDesc::indirect()` buffer, benne `DrawIndirectCommand` vagy `DrawIndexedIndirectCommand` elemekkel.
+    pub buffer: &'a Buffer,
+    /// Bájt-eltolás a bufferben.
+    pub offset: u64,
+    /// Hány parancsot hajtson végre (1-nél több: `multi_draw_indirect` feature kell, a legtöbb GPU tudja).
+    pub draw_count: u32,
+    /// Parancsok közti lépés bájtban; 0: szorosan egymás után.
+    pub stride: u32,
+}
+
+/// Indirect parancs nem indexelt rajzoláshoz (`VkDrawIndirectCommand`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct DrawIndirectCommand {
+    pub vertex_count: u32,
+    pub instance_count: u32,
+    pub first_vertex: u32,
+    pub first_instance: u32,
+}
+
+/// Indirect parancs indexelt rajzoláshoz (`VkDrawIndexedIndirectCommand`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct DrawIndexedIndirectCommand {
+    pub index_count: u32,
+    pub instance_count: u32,
+    pub first_index: u32,
+    pub vertex_offset: i32,
+    pub first_instance: u32,
+}
+
 /// Egy rajzolás paraméterei. A ritkán változó mezőket a `..default()` tölti ki.
+///
+/// - Nincs `vertex_buffers`: vertex pulling (a shader storage bufferből olvas, `vertex_index`-szel).
+/// - `index_buffer` megadva: indexelt rajzolás.
+/// - `instances` > 1 vagy példányonkénti vertex buffer: instancing.
+/// - `indirect` megadva: a darabszámokat és a tartományokat a GPU-n lévő parancsok adják.
 #[derive(Clone, Copy)]
 pub struct DrawDesc<'a> {
-    pub vertex_buffer: Option<&'a Buffer>,
-    /// Ha meg van adva, indexelt rajzolás történik.
+    pub vertex_buffers: &'a [&'a Buffer],
     pub index_buffer: Option<&'a Buffer>,
-    /// Vertexek (vagy indexek) száma.
+    /// Vertexek (indexelt rajzolásnál indexek) száma.
     pub count: u32,
     pub first: u32,
     pub base_vertex: i32,
     pub instances: u32,
     pub first_instance: u32,
+    pub indirect: Option<Indirect<'a>>,
 }
 
 impl Default for DrawDesc<'_> {
     fn default() -> Self {
         Self {
-            vertex_buffer: None,
+            vertex_buffers: &[],
             index_buffer: None,
             count: 0,
             first: 0,
             base_vertex: 0,
             instances: 1,
             first_instance: 0,
+            indirect: None,
         }
     }
 }
@@ -407,17 +448,57 @@ impl Renderer {
         self.swapchain.format
     }
 
-    /// Egy rajzolás rögzítése: pipeline keresés, uniformok feltöltése, descriptor set, bind, draw.
+    /// Globális memória-barrier (`glMemoryBarrier`): a korábbi shader-írások láthatók lesznek a következő
+    /// rajzolásoknak. Lezárja a nyitott renderinget (a következő rajzolás újranyitja, a tartalom megmarad).
+    pub fn memory_barrier(&mut self) {
+        if self.current.is_none() {
+            return;
+        }
+        self.end_pass();
+        let cmd = self.frames[self.frame_index].cmd;
+        let barriers = [vk::MemoryBarrier2::default()
+            .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+            .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
+            .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+            .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)];
+        unsafe {
+            self.dev
+                .device
+                .cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().memory_barriers(&barriers));
+        }
+    }
+
+    /// Egy rajzolás rögzítése: pipeline keresés, uniformok feltöltése, descriptor setek, bind, draw.
     pub fn draw(&mut self, shader: &Shader, desc: &DrawDesc) {
         if self.current.is_none() {
             return;
         }
-        self.ensure_rendering(None, None);
 
         // Egyetlen zárral: a változat és az értékei konzisztensek (újratöltés közben is).
         let sstate = shader.0.state.lock().unwrap();
-        let sh = &sstate.inner.clone();
-        let layout = desc.vertex_buffer.and_then(|b| b.0.layout.as_ref());
+        let sh = sstate.inner.clone();
+
+        // A bekötetlen storage bufferrel nincs értelmes rajzolás.
+        for b in &sh.bindings {
+            if matches!(b.kind, BindingKind::Storage { .. }) && !sstate.buffers.contains_key(&b.name) {
+                let message = format!("a(z) `{}` storage buffer nincs bekötve (shader.buffer(\"{}\", &buffer))", b.name, b.name);
+                if cfg!(debug_assertions) {
+                    panic!("{message}");
+                }
+                eprintln!("[gfx] {message}: a rajzolás kimarad");
+                return;
+            }
+        }
+
+        self.ensure_rendering(None, None);
+
+        let layouts: Vec<&VertexLayout> = desc
+            .vertex_buffers
+            .iter()
+            .map(|b| {
+                b.0.layout.as_ref().expect("a vertex buffer layout nélküli (használd a BufferDesc::vertex / instance-t)")
+            })
+            .collect();
         let color_format = self.pass_color_format();
         let depth_format = self.pass_depth_format();
         // Mélységi csatolmány nélkül a mélységi állapot értelmetlen: ne képezzen külön pipeline-t.
@@ -425,9 +506,15 @@ impl Renderer {
         if depth_format == vk::Format::UNDEFINED {
             state.depth = None;
         }
-        let key = PipelineKey { shader: sh.id, layout: layout.cloned(), state, color_format, depth_format };
+        let key = PipelineKey {
+            shader: sh.id,
+            layouts: layouts.iter().map(|l| (*l).clone()).collect(),
+            state,
+            color_format,
+            depth_format,
+        };
         if !self.pipelines.contains_key(&key) {
-            let pipeline = create_pipeline(&self.dev, sh, layout, &state, color_format, depth_format)
+            let pipeline = create_pipeline(&self.dev, &sh, &layouts, &state, color_format, depth_format)
                 .unwrap_or_else(|e| panic!("pipeline létrehozása: {e}"));
             self.pipelines.insert(key.clone(), pipeline);
         }
@@ -435,69 +522,83 @@ impl Renderer {
 
         let d = &self.dev.device;
         let frame = &mut self.frames[self.frame_index];
-        let set = unsafe {
-            let layouts = [sh.set_layout];
-            d.allocate_descriptor_sets(
-                &vk::DescriptorSetAllocateInfo::default()
-                    .descriptor_pool(frame.descriptor_pool)
-                    .set_layouts(&layouts),
-            )
-            .expect("descriptor pool betelt (túl sok draw egy frame-ben)")[0]
-        };
+        let align = self.dev.limits.min_uniform_buffer_offset_alignment.max(1);
 
-        // Az infók előbb gyűlnek, hogy a write-ok stabil címekre mutassanak.
+        // Group-onként egy descriptor set. Az infók előbb gyűlnek, hogy a write-ok stabil címekre mutassanak.
         enum Info {
-            Buffer(usize),
+            Buffer(usize, vk::DescriptorType),
             Image(usize),
             Sampler(usize),
         }
-        let align = self.dev.limits.min_uniform_buffer_offset_alignment.max(1);
         let mut buffer_infos = Vec::new();
         let mut image_infos = Vec::new();
-        let mut plan = Vec::new();
+        let mut plan: Vec<(usize, u32, Info)> = Vec::new(); // (group-index, binding, info)
+        let mut sets = Vec::new();
 
-        for b in &sh.bindings {
-            match &b.kind {
-                BindingKind::Uniform { block, size } => {
-                    let size = *size as u64;
-                    let offset = frame.ring.offset.div_ceil(align) * align;
-                    assert!(offset + size <= RING_SIZE, "a uniform ring buffer betelt");
-                    let slice = frame.ring.allocation.as_mut().unwrap().mapped_slice_mut().unwrap();
-                    slice[offset as usize..(offset + size) as usize].copy_from_slice(&sstate.blocks[*block]);
-                    frame.ring.offset = offset + size;
-                    plan.push((b.binding, Info::Buffer(buffer_infos.len())));
-                    buffer_infos.push(vk::DescriptorBufferInfo { buffer: frame.ring.buffer, offset, range: size });
-                }
-                BindingKind::Texture => {
-                    let tex = sstate.textures.get(&b.name).unwrap_or(&self.white);
-                    debug_assert!(
-                        !self.active.as_ref().is_some_and(|rt| Arc::ptr_eq(&rt.0.color.0, &tex.0)),
-                        "a(z) `{}` textúra a render target színe, amibe épp rajzolsz (feedback loop)",
-                        b.name
-                    );
-                    plan.push((b.binding, Info::Image(image_infos.len())));
-                    image_infos.push(vk::DescriptorImageInfo {
-                        sampler: vk::Sampler::null(),
-                        image_view: tex.0.view,
-                        image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                    });
-                }
-                BindingKind::Sampler => {
-                    // A shader létrehozásakor ellenőrzött: a név `<textúra>_sampler`.
-                    let tex_name = b.name.strip_suffix("_sampler").unwrap();
-                    let tex_binding = sh
-                        .bindings
-                        .iter()
-                        .find(|t| matches!(t.kind, BindingKind::Texture) && t.name == tex_name)
-                        .unwrap()
-                        .binding;
-                    let tex = sstate.textures.get(tex_name).unwrap_or(&self.white);
-                    plan.push((b.binding, Info::Sampler(image_infos.len())));
-                    image_infos.push(vk::DescriptorImageInfo {
-                        sampler: tex.0.sampler,
-                        image_view: vk::ImageView::null(),
-                        image_layout: vk::ImageLayout::UNDEFINED,
-                    });
+        for (gi, group) in sh.groups.iter().enumerate() {
+            let set = unsafe {
+                let layouts = [group.layout];
+                d.allocate_descriptor_sets(
+                    &vk::DescriptorSetAllocateInfo::default()
+                        .descriptor_pool(frame.descriptor_pool)
+                        .set_layouts(&layouts),
+                )
+                .expect("descriptor pool betelt (túl sok draw egy frame-ben)")[0]
+            };
+            sets.push((group.group, set));
+
+            for b in sh.bindings.iter().filter(|b| b.group == group.group) {
+                match &b.kind {
+                    BindingKind::Uniform { block } => {
+                        // Ha van bekötött buffer, az a közös uniform buffer; különben a laza értékek a ring bufferből.
+                        if let Some(buf) = sstate.buffers.get(&b.name) {
+                            plan.push((gi, b.binding, Info::Buffer(buffer_infos.len(), vk::DescriptorType::UNIFORM_BUFFER)));
+                            buffer_infos.push(vk::DescriptorBufferInfo {
+                                buffer: buf.0.buffer,
+                                offset: 0,
+                                range: vk::WHOLE_SIZE,
+                            });
+                        } else {
+                            let size = sh.uniform_block_size(*block) as u64;
+                            let offset = frame.ring.offset.div_ceil(align) * align;
+                            assert!(offset + size <= RING_SIZE, "a uniform ring buffer betelt");
+                            let slice = frame.ring.allocation.as_mut().unwrap().mapped_slice_mut().unwrap();
+                            slice[offset as usize..(offset + size) as usize].copy_from_slice(&sstate.blocks[*block]);
+                            frame.ring.offset = offset + size;
+                            plan.push((gi, b.binding, Info::Buffer(buffer_infos.len(), vk::DescriptorType::UNIFORM_BUFFER)));
+                            buffer_infos.push(vk::DescriptorBufferInfo { buffer: frame.ring.buffer, offset, range: size });
+                        }
+                    }
+                    BindingKind::Storage { .. } => {
+                        let buf = &sstate.buffers[&b.name];
+                        plan.push((gi, b.binding, Info::Buffer(buffer_infos.len(), vk::DescriptorType::STORAGE_BUFFER)));
+                        buffer_infos.push(vk::DescriptorBufferInfo { buffer: buf.0.buffer, offset: 0, range: vk::WHOLE_SIZE });
+                    }
+                    BindingKind::Texture => {
+                        let tex = sstate.textures.get(&b.name).unwrap_or(&self.white);
+                        debug_assert!(
+                            !self.active.as_ref().is_some_and(|rt| Arc::ptr_eq(&rt.0.color.0, &tex.0)),
+                            "a(z) `{}` textúra a render target színe, amibe épp rajzolsz (feedback loop)",
+                            b.name
+                        );
+                        plan.push((gi, b.binding, Info::Image(image_infos.len())));
+                        image_infos.push(vk::DescriptorImageInfo {
+                            sampler: vk::Sampler::null(),
+                            image_view: tex.0.view,
+                            image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                        });
+                    }
+                    BindingKind::Sampler => {
+                        // Az elemzés ellenőrizte: a név `<textúra>_sampler`.
+                        let tex_name = b.name.strip_suffix("_sampler").unwrap();
+                        let tex = sstate.textures.get(tex_name).unwrap_or(&self.white);
+                        plan.push((gi, b.binding, Info::Sampler(image_infos.len())));
+                        image_infos.push(vk::DescriptorImageInfo {
+                            sampler: tex.0.sampler,
+                            image_view: vk::ImageView::null(),
+                            image_layout: vk::ImageLayout::UNDEFINED,
+                        });
+                    }
                 }
             }
         }
@@ -505,12 +606,10 @@ impl Renderer {
 
         let writes: Vec<_> = plan
             .iter()
-            .map(|(binding, info)| {
-                let write = vk::WriteDescriptorSet::default().dst_set(set).dst_binding(*binding);
+            .map(|(gi, binding, info)| {
+                let write = vk::WriteDescriptorSet::default().dst_set(sets[*gi].1).dst_binding(*binding);
                 match info {
-                    Info::Buffer(i) => write
-                        .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
-                        .buffer_info(std::slice::from_ref(&buffer_infos[*i])),
+                    Info::Buffer(i, ty) => write.descriptor_type(*ty).buffer_info(std::slice::from_ref(&buffer_infos[*i])),
                     Info::Image(i) => write
                         .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
                         .image_info(std::slice::from_ref(&image_infos[*i])),
@@ -525,27 +624,43 @@ impl Renderer {
         unsafe {
             d.update_descriptor_sets(&writes, &[]);
             d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pipeline);
-            d.cmd_bind_descriptor_sets(
-                cmd,
-                vk::PipelineBindPoint::GRAPHICS,
-                sh.pipeline_layout,
-                0,
-                &[set],
-                &[],
-            );
-            if let Some(vb) = desc.vertex_buffer {
-                d.cmd_bind_vertex_buffers(cmd, 0, &[vb.0.buffer], &[0]);
+            for (group, set) in &sets {
+                d.cmd_bind_descriptor_sets(
+                    cmd,
+                    vk::PipelineBindPoint::GRAPHICS,
+                    sh.pipeline_layout,
+                    *group,
+                    &[*set],
+                    &[],
+                );
+            }
+            if !desc.vertex_buffers.is_empty() {
+                let buffers: Vec<_> = desc.vertex_buffers.iter().map(|b| b.0.buffer).collect();
+                let offsets = vec![0u64; buffers.len()];
+                d.cmd_bind_vertex_buffers(cmd, 0, &buffers, &offsets);
             }
             if let Some(ib) = desc.index_buffer {
                 d.cmd_bind_index_buffer(cmd, ib.0.buffer, 0, ib.0.index_type);
-                d.cmd_draw_indexed(
-                    cmd,
-                    desc.count,
-                    desc.instances,
-                    desc.first,
-                    desc.base_vertex,
-                    desc.first_instance,
+            }
+
+            if let Some(ind) = &desc.indirect {
+                assert!(
+                    ind.draw_count <= 1 || self.dev.features.multi_draw_indirect == vk::TRUE,
+                    "ez a GPU nem támogatja a multi draw indirect-et (draw_count > 1)"
                 );
+                let command_size = if desc.index_buffer.is_some() {
+                    size_of::<DrawIndexedIndirectCommand>()
+                } else {
+                    size_of::<DrawIndirectCommand>()
+                } as u32;
+                let stride = if ind.stride == 0 { command_size } else { ind.stride };
+                if desc.index_buffer.is_some() {
+                    d.cmd_draw_indexed_indirect(cmd, ind.buffer.0.buffer, ind.offset, ind.draw_count, stride);
+                } else {
+                    d.cmd_draw_indirect(cmd, ind.buffer.0.buffer, ind.offset, ind.draw_count, stride);
+                }
+            } else if desc.index_buffer.is_some() {
+                d.cmd_draw_indexed(cmd, desc.count, desc.instances, desc.first, desc.base_vertex, desc.first_instance);
             } else {
                 d.cmd_draw(cmd, desc.count, desc.instances, desc.first, desc.first_instance);
             }

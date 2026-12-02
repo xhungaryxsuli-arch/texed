@@ -2,8 +2,7 @@
 //! csak a dekódolt pixelek tartója. Az egész egy resource, nincs külön szerver vagy handle-rendszer.
 //!
 //! ```ignore
-//! app.insert_resource(AssetConfig { root: "assets".into() })   // opcionális, az alapértelmezés "assets"
-//!    .add_plugins(AssetsPlugin);
+//! app.insert_resource(Assets::new("assets"));   // vagy Assets::default(): ugyanez
 //!
 //! fn setup(assets: Res<Assets>, gfx: Res<Graphics>) {
 //!     let image = assets.load_image("textures/atlas.png").unwrap();
@@ -12,23 +11,10 @@
 //! ```
 
 use super::internal::TextureDesc;
-use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_math::UVec2;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
-
-/// Az asset-mappa helye. Resource: a plugin hozzáadása előtt szúrd be, ha nem `assets/` kell.
-#[derive(Resource, Clone, Debug)]
-pub struct AssetConfig {
-    pub root: PathBuf,
-}
-
-impl Default for AssetConfig {
-    fn default() -> Self {
-        Self { root: PathBuf::from("assets") }
-    }
-}
 
 /// Betöltési hiba, a (gyökérhez képesti) útvonallal és az okkal.
 #[derive(Debug)]
@@ -73,6 +59,13 @@ pub struct Assets {
     root: PathBuf,
 }
 
+impl Default for Assets {
+    /// A `assets/` mappa a munkakönyvtárban.
+    fn default() -> Self {
+        Self::new("assets")
+    }
+}
+
 impl Assets {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }
@@ -111,16 +104,6 @@ impl Assets {
         let relative = relative.as_ref();
         let bytes = self.read(relative)?;
         Image::decode(&bytes).map_err(|message| AssetError { path: relative.to_owned(), message })
-    }
-}
-
-/// Beszúrja az `Assets` resource-t. Beállítás: `AssetConfig` resource a plugin előtt.
-pub struct AssetsPlugin;
-
-impl Plugin for AssetsPlugin {
-    fn build(&self, app: &mut App) {
-        let config = app.world().get_resource::<AssetConfig>().cloned().unwrap_or_default();
-        app.insert_resource(config.clone()).insert_resource(Assets::new(config.root));
     }
 }
 

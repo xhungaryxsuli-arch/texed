@@ -2,7 +2,7 @@ use super::Result;
 use super::device::Device;
 use super::input::{Cursor, TextInput, WindowFocused, WindowResized};
 use super::pipeline::State;
-use super::renderer::{DrawDesc, Renderer};
+use super::renderer::{DrawDesc, Indirect, Renderer};
 use super::resources::{Buffer, BufferDesc, Texture, TextureDesc};
 use super::shader::{Shader, ShaderShared, ShaderSource};
 use super::target::{RenderTarget, RenderTargetDesc};
@@ -159,20 +159,82 @@ impl Graphics {
 
     /// `glDrawArrays`: `count` vertex a vertex bufferből.
     pub fn draw_arrays(&self, shader: &Shader, vertices: &Buffer, count: u32) {
-        self.draw(shader, DrawDesc { vertex_buffer: Some(vertices), count, ..Default::default() });
+        self.draw(shader, DrawDesc { vertex_buffers: &[vertices], count, ..Default::default() });
+    }
+
+    /// `glDrawArraysInstanced`: `instances` példány, `count` vertexszel. A `vertex_buffers` lehet üres
+    /// (vertex pulling: a shader storage bufferből olvas `vertex_index` és `instance_index` alapján).
+    pub fn draw_arrays_instanced(&self, shader: &Shader, vertex_buffers: &[&Buffer], count: u32, instances: u32) {
+        self.draw(shader, DrawDesc { vertex_buffers, count, instances, ..Default::default() });
     }
 
     /// `glDrawElements`: `count` index az index bufferből.
     pub fn draw_indexed(&self, shader: &Shader, vertices: &Buffer, indices: &Buffer, count: u32) {
         self.draw(
             shader,
+            DrawDesc { vertex_buffers: &[vertices], index_buffer: Some(indices), count, ..Default::default() },
+        );
+    }
+
+    /// `glDrawElementsInstanced`.
+    pub fn draw_indexed_instanced(
+        &self,
+        shader: &Shader,
+        vertex_buffers: &[&Buffer],
+        indices: &Buffer,
+        count: u32,
+        instances: u32,
+    ) {
+        self.draw(
+            shader,
+            DrawDesc { vertex_buffers, index_buffer: Some(indices), count, instances, ..Default::default() },
+        );
+    }
+
+    /// `glMultiDrawArraysIndirect`: `draw_count` parancs (`DrawIndirectCommand`) az `indirect` bufferből,
+    /// `offset` bájttól. A parancsokat a GPU is írhatja.
+    pub fn draw_arrays_indirect(
+        &self,
+        shader: &Shader,
+        vertex_buffers: &[&Buffer],
+        indirect: &Buffer,
+        offset: u64,
+        draw_count: u32,
+    ) {
+        self.draw(
+            shader,
             DrawDesc {
-                vertex_buffer: Some(vertices),
-                index_buffer: Some(indices),
-                count,
+                vertex_buffers,
+                indirect: Some(Indirect { buffer: indirect, offset, draw_count, stride: 0 }),
                 ..Default::default()
             },
         );
+    }
+
+    /// `glMultiDrawElementsIndirect`: `draw_count` parancs (`DrawIndexedIndirectCommand`).
+    pub fn draw_indexed_indirect(
+        &self,
+        shader: &Shader,
+        vertex_buffers: &[&Buffer],
+        indices: &Buffer,
+        indirect: &Buffer,
+        offset: u64,
+        draw_count: u32,
+    ) {
+        self.draw(
+            shader,
+            DrawDesc {
+                vertex_buffers,
+                index_buffer: Some(indices),
+                indirect: Some(Indirect { buffer: indirect, offset, draw_count, stride: 0 }),
+                ..Default::default()
+            },
+        );
+    }
+
+    /// `glMemoryBarrier`: a korábbi shader-írások (storage buffer) láthatók lesznek a következő rajzolásoknak.
+    pub fn memory_barrier(&self) {
+        self.0.renderer.lock().unwrap().memory_barrier();
     }
 
     pub(super) fn begin_frame(&self, size: (u32, u32)) -> bool {

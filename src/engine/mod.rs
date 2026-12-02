@@ -1,16 +1,22 @@
 //! Az engine nyilvános felülete. A Vulkan-wrapper az `internal` alatt él,
 //! ide csak az kerül, amit a játék (és az engine többi része) használ.
 
+// Az engine API szélesebb, mint amit a demó használ (pl. `Blend::additive`, `BufferDesc::storage`).
+// Bináris crate-ben ezeket a fordító halott kódnak jelezné, és az editor szürkítené.
+#![allow(dead_code)]
+
 mod assets;
 pub(crate) mod internal;
+pub mod wgsl;
 
-pub use assets::{AssetConfig, AssetError, Assets, AssetsPlugin, Image};
+#[allow(unused_imports)]
+pub use assets::{AssetError, Assets, Image};
 
 #[allow(unused_imports)]
 pub use internal::{
     AttribFormat, Blend, BlendFactor, BlendOp, Buffer, BufferDesc, BufferUsage, Clear, Compare, Cull, Cursor,
-    DeltaTime, DepthState, DrawDesc, Filter, Format, FrameLimiter, FrameLimiterPlugin, FrontFace, Graphics,
+    DeltaTime, DepthState, DrawDesc, DrawIndexedIndirectCommand, DrawIndirectCommand, Indirect, Filter, Format, FrameLimiter, FrameLimiterPlugin, FrontFace, Graphics,
     GraphicsPlugin, IndexType, Mips, RenderTarget, RenderTargetDesc, Shader, ShaderSource, State, TextInput, Texture, TextureDesc,
-    Topology, Vertex, VertexAttrib, VertexLayout, WindowDesc, WindowFocused, WindowResized, Wrap,
+    Topology, Vertex, VertexAttrib, VertexLayout, VertexRate, WindowDesc, WindowFocused, WindowResized, Wrap,
     default,
 };

@@ -1,6 +1,6 @@
 use super::Result;
 use super::device::{Dead, Device};
-use super::vertex::{Vertex, VertexLayout};
+use super::vertex::{Vertex, VertexLayout, VertexRate};
 use ash::vk;
 use bevy_math::UVec2;
 use bytemuck::Pod;
@@ -12,13 +12,50 @@ use std::sync::Arc;
 // Buffer
 // ======================================================================================
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum BufferUsage {
-    #[default]
-    Vertex,
-    Index,
-    Storage,
-    Uniform,
+/// Mire használható a buffer. Kombinálható: `BufferUsage::VERTEX | BufferUsage::STORAGE`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct BufferUsage(u32);
+
+impl BufferUsage {
+    pub const VERTEX: Self = Self(1);
+    pub const INDEX: Self = Self(2);
+    pub const UNIFORM: Self = Self(4);
+    pub const STORAGE: Self = Self(8);
+    /// Indirect draw parancsok (`DrawIndirectCommand`, `DrawIndexedIndirectCommand`).
+    pub const INDIRECT: Self = Self(16);
+
+    pub const fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    fn vk(self) -> vk::BufferUsageFlags {
+        let mut flags = vk::BufferUsageFlags::TRANSFER_DST;
+        for (flag, vk_flag) in [
+            (Self::VERTEX, vk::BufferUsageFlags::VERTEX_BUFFER),
+            (Self::INDEX, vk::BufferUsageFlags::INDEX_BUFFER),
+            (Self::UNIFORM, vk::BufferUsageFlags::UNIFORM_BUFFER),
+            (Self::STORAGE, vk::BufferUsageFlags::STORAGE_BUFFER),
+            (Self::INDIRECT, vk::BufferUsageFlags::INDIRECT_BUFFER),
+        ] {
+            if self.contains(flag) {
+                flags |= vk_flag;
+            }
+        }
+        flags
+    }
+}
+
+impl Default for BufferUsage {
+    fn default() -> Self {
+        Self::VERTEX
+    }
+}
+
+impl std::ops::BitOr for BufferUsage {
+    type Output = Self;
+    fn bitor(self, rhs: Self) -> Self {
+        Self(self.0 | rhs.0)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -39,16 +76,30 @@ pub struct BufferDesc {
 
 impl BufferDesc {
     pub fn vertex<V: Vertex>() -> Self {
-        Self { usage: BufferUsage::Vertex, vertex_layout: Some(V::layout()), ..Default::default() }
+        Self { usage: BufferUsage::VERTEX, vertex_layout: Some(V::layout()), ..Default::default() }
+    }
+    /// Példányonként olvasott vertex buffer (instancing).
+    pub fn instance<V: Vertex>() -> Self {
+        let mut layout = V::layout();
+        layout.rate = VertexRate::Instance;
+        Self { usage: BufferUsage::VERTEX, vertex_layout: Some(layout), ..Default::default() }
     }
     pub fn index() -> Self {
-        Self { usage: BufferUsage::Index, index_type: IndexType::U32, ..Default::default() }
+        Self { usage: BufferUsage::INDEX, index_type: IndexType::U32, ..Default::default() }
     }
     pub fn index_u16() -> Self {
-        Self { usage: BufferUsage::Index, index_type: IndexType::U16, ..Default::default() }
+        Self { usage: BufferUsage::INDEX, index_type: IndexType::U16, ..Default::default() }
     }
+    /// Shaderből olvasható/írható buffer (`var<storage>`), vertex pullinghoz is jó.
     pub fn storage() -> Self {
-        Self { usage: BufferUsage::Storage, ..Default::default() }
+        Self { usage: BufferUsage::STORAGE | BufferUsage::VERTEX, ..Default::default() }
+    }
+    pub fn uniform() -> Self {
+        Self { usage: BufferUsage::UNIFORM, ..Default::default() }
+    }
+    /// Indirect draw parancsokat tartalmazó buffer.
+    pub fn indirect() -> Self {
+        Self { usage: BufferUsage::INDIRECT, ..Default::default() }
     }
 }
 
@@ -69,12 +120,7 @@ impl Buffer {
     pub(super) fn create<T: Pod>(dev: &Arc<Device>, data: &[T], desc: BufferDesc) -> Result<Self> {
         let bytes: &[u8] = bytemuck::cast_slice(data);
         let size = bytes.len().max(4) as u64;
-        let usage = match desc.usage {
-            BufferUsage::Vertex => vk::BufferUsageFlags::VERTEX_BUFFER,
-            BufferUsage::Index => vk::BufferUsageFlags::INDEX_BUFFER,
-            BufferUsage::Storage => vk::BufferUsageFlags::STORAGE_BUFFER,
-            BufferUsage::Uniform => vk::BufferUsageFlags::UNIFORM_BUFFER,
-        } | vk::BufferUsageFlags::TRANSFER_DST;
+        let usage = desc.usage.vk();
 
         let (buffer, allocation) = dev.create_buffer(size, usage, MemoryLocation::GpuOnly, "buffer")?;
 

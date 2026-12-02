@@ -1,11 +1,10 @@
-mod engine;
-
 use bevy_app::{App, AppExit, Startup, Update};
 use bevy_ecs::prelude::*;
 use bevy_input::{ButtonInput, keyboard::KeyCode};
 use bevy_math::{Mat4, Vec2, Vec3, Vec4, vec2, vec4};
 use bytemuck::{Pod, Zeroable};
-use engine::*;
+use f::engine::*;
+use f::impl_vertex;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -38,7 +37,8 @@ fn main() {
     App::new()
         .insert_resource(WindowDesc { title: "quad".into(), ..default() })
         .insert_resource(FrameLimiter { fps: None }) // vsync adja a ritmust
-        .add_plugins((AssetsPlugin, GraphicsPlugin, FrameLimiterPlugin))
+        .insert_resource(Assets::default())
+        .add_plugins((GraphicsPlugin, FrameLimiterPlugin))
         .add_systems(Startup, setup)
         .add_systems(Update, (quit_on_escape, draw_quad))
         .run();
