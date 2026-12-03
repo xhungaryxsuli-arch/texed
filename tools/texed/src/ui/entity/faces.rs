@@ -43,9 +43,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, ei: usize, p: usize, c: usize) {
                             if ui.small_button(format!("↻{}", tex.rotation as u32 * 90)).on_hover_text("Forgatás 90°-kal").clicked() {
                                 tex.rotation = (tex.rotation + 1) % 4;
                             }
-                            ui.toggle_value(&mut tex.mirror, "⇋").on_hover_text("Tükrözés");
+                            ui.toggle_value(&mut tex.mirror, "⬌").on_hover_text("Tükrözés");
                         });
-                        if ui.small_button("✎").on_hover_text("A textúra szerkesztése").clicked() {
+                        if ui.small_button("✏").on_hover_text("A textúra szerkesztése").clicked() {
                             goto = Some(tex.texture.clone());
                         }
                     }

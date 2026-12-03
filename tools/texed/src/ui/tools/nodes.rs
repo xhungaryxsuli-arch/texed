@@ -58,7 +58,7 @@ pub fn segment_at(shape: &Shape, screen: Pos2, x: Xform) -> Option<(usize, usize
 
 /// Húzás kezdete a kijelölt alakzaton: pont, fogantyú vagy szakasz. `false`, ha egyiket sem érte.
 pub fn begin_edit(app: &mut App, press: Pos2, x: Xform, alt: bool) -> bool {
-    let Some(shape) = app.selected.and_then(|i| app.shapes().map(|s| s[i].clone())) else { return false };
+    let Some(shape) = app.selected().and_then(|i| app.shapes().map(|s| s[i].clone())) else { return false };
     if let Some((contour, node, part)) = hit(&shape, press, x) {
         let part = if alt && part == Part::Anchor { Part::Pull } else { part };
         app.tools.node = Some((contour, node));
@@ -79,7 +79,7 @@ pub fn begin_edit(app: &mut App, press: Pos2, x: Xform, alt: bool) -> bool {
 
 /// A `begin_edit`-tel kezdett húzás folytatása.
 pub fn drag_edit(app: &mut App, response: &Response, x: Xform) {
-    let (Some(sel), Some(pos)) = (app.selected, response.interact_pointer_pos()) else { return };
+    let (Some(sel), Some(pos)) = (app.selected(), response.interact_pointer_pos()) else { return };
     let broken = response.ctx.input(|i| i.modifiers.alt);
     let doc = x.to_doc(pos);
     let target = app.tools.snap(doc);
@@ -119,7 +119,7 @@ pub fn drag_edit(app: &mut App, response: &Response, x: Xform) {
 
 pub fn interact(app: &mut App, response: &Response, x: Xform) {
     let Some(pos) = response.interact_pointer_pos() else { return };
-    let selected_shape = app.selected.and_then(|i| app.shapes().map(|s| s[i].clone()));
+    let selected_shape = app.selected().and_then(|i| app.shapes().map(|s| s[i].clone()));
 
     if response.drag_started()
         && let Some(press) = response.ctx.input(|i| i.pointer.press_origin())
@@ -135,7 +135,7 @@ pub fn interact(app: &mut App, response: &Response, x: Xform) {
     }
 
     if response.double_clicked()
-        && let (Some(sel), Some(shape)) = (app.selected, selected_shape.as_ref())
+        && let (Some(sel), Some(shape)) = (app.selected(), selected_shape.as_ref())
     {
         let shapes = app.shapes_mut().unwrap();
         if let Some((c, n, Part::Anchor)) = hit(shape, pos, x) {
@@ -161,14 +161,14 @@ pub fn interact(app: &mut App, response: &Response, x: Xform) {
 
 fn select_under(app: &mut App, screen: Pos2, x: Xform) {
     let shapes = app.shapes().cloned().unwrap_or_default();
-    app.selected = pick(&shapes, x.to_doc(screen), 4.0 / x.zoom);
+    app.selection.set(pick(&shapes, x.to_doc(screen), 4.0 / x.zoom));
     app.tools.node = None;
 }
 
 /// A kijelölt pont törlése; a háromnál kevesebb pontú kontúr az egész kontúrral együtt megy
 /// (az utolsó kontúr nem, hogy az alakzat ne tűnjön el véletlenül).
 pub fn delete_selected(app: &mut App) {
-    let (Some(sel), Some((c, n))) = (app.selected, app.tools.node.take()) else { return };
+    let (Some(sel), Some((c, n))) = (app.selected(), app.tools.node.take()) else { return };
     let Some(shapes) = app.shapes_mut() else { return };
     let shape = &mut shapes[sel];
     if shape.contours[c].len() > 3 {

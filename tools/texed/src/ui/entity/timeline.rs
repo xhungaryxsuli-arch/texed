@@ -75,12 +75,12 @@ fn clip_bar(app: &mut App, ui: &mut egui::Ui, ei: usize) {
             s.clip = Some(model.animations.len() - 1);
         }
         if let Some(ci) = s.clip {
-            if ui.button("Másolat").clicked() {
+            if ui.button("🗐 Másolat").clicked() {
                 let mut copy = model.animations[ci].clone();
                 copy.name = unique_clip_name(model, &copy.name);
                 model.animations.push(copy);
                 s.clip = Some(model.animations.len() - 1);
-            } else if ui.button("Törlés").clicked() {
+            } else if ui.button("🗑 Törlés").clicked() {
                 model.animations.remove(ci);
                 s.clip = None;
             }

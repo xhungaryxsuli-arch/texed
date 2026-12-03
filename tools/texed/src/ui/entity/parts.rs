@@ -170,7 +170,7 @@ fn tree(app: &mut App, ui: &mut egui::Ui, ei: usize) {
                 for (ci, cube) in part.cubes.iter().enumerate() {
                     ui.horizontal(|ui| {
                         ui.add_space(depth as f32 * 14.0 + 18.0);
-                        let kind = if cube.is_plane() { "▭" } else { "▣" };
+                        let kind = if cube.is_plane() { "⬜" } else { "▣" };
                         let name = if cube.name.is_empty() { format!("{kind} #{ci}") } else { format!("{kind} {}", cube.name) };
                         let size = cube.size.map(|v| format!("{v}")).join("×");
                         let selected = app.entity.part == Some(p) && app.entity.cube == Some(ci);

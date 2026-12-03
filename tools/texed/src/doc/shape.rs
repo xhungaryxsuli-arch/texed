@@ -82,6 +82,13 @@ pub struct Shape {
     /// Világítás 0..=100 %: ott a saját színe látszik, fénytől és árnyéktól függetlenül. `None`: nem írja.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emissive: Option<u8>,
+    /// Zárolt: a vásznon nem jelölhető ki és nem mozdul (pl. a háttér); a rétegpanelből igen.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub locked: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn yes() -> bool {
@@ -104,6 +111,7 @@ impl Shape {
             depth: None,
             normal: NormalMode::Auto,
             emissive: None,
+            locked: false,
         }
     }
 

@@ -1,5 +1,5 @@
 //! Színválasztó palettákkal: a színgombra kattintva felugrik a színkör, alatta a globális
-//! paletták (kattintás: használat, jobb katt.: eltávolítás), „＋ a palettához”, új paletta, és a
+//! paletták (kattintás: használat, jobb katt.: eltávolítás), „➕ a palettához”, új paletta, és a
 //! projektben már használt színek.
 
 use super::App;
@@ -59,7 +59,7 @@ fn palettes_ui(app: &mut App, ui: &mut egui::Ui, current: Color) -> Option<Color
             let name = app.palettes.palettes[i].name.clone();
             ui.selectable_value(&mut app.palette.active, i, name);
         }
-        if ui.small_button("＋").on_hover_text("Új, üres paletta").clicked() {
+        if ui.small_button("➕").on_hover_text("Új, üres paletta").clicked() {
             app.palettes.palettes.push(Palette { name: format!("Paletta {}", count + 1), colors: Vec::new() });
             app.palette.active = count;
             changed = true;
@@ -77,12 +77,12 @@ fn palettes_ui(app: &mut App, ui: &mut egui::Ui, current: Color) -> Option<Color
         }
     });
     if app.palettes.palettes[active].colors.is_empty() {
-        ui.weak("Üres paletta: válassz színt, és „＋ a palettához”.");
+        ui.weak("Üres paletta: válassz színt, és „➕ a palettához”.");
     }
 
     ui.horizontal(|ui| {
         let colors = &app.palettes.palettes[active].colors;
-        if ui.add_enabled(!colors.contains(&current), egui::Button::new("＋ a palettához")).clicked() {
+        if ui.add_enabled(!colors.contains(&current), egui::Button::new("➕ a palettához")).clicked() {
             app.palettes.palettes[active].colors.push(current);
             changed = true;
         }

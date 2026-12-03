@@ -18,6 +18,15 @@ pub enum ViewMode {
 impl ViewMode {
     pub const ALL: [ViewMode; 4] = [ViewMode::Color, ViewMode::Depth, ViewMode::Normal, ViewMode::Lit];
 
+    pub fn icon(self) -> &'static str {
+        match self {
+            ViewMode::Color => "🖼",
+            ViewMode::Depth => "🔳",
+            ViewMode::Normal => "🌐",
+            ViewMode::Lit => "💡",
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             ViewMode::Color => "Szín",
@@ -59,11 +68,13 @@ pub struct Canvas {
     offset: Vec2,
     fit: bool,
     cache: Option<(CacheKey, TextureHandle)>,
+    /// Az utolsó képkocka dokumentum ↔ képernyő átváltása.
+    pub last: Option<Xform>,
 }
 
 impl Default for Canvas {
     fn default() -> Self {
-        Self { mode: ViewMode::Color, smooth: false, grid: true, tiled: false, zoom: 8.0, offset: Vec2::ZERO, fit: true, cache: None }
+        Self { mode: ViewMode::Color, smooth: false, grid: true, tiled: false, zoom: 8.0, offset: Vec2::ZERO, fit: true, cache: None, last: None }
     }
 }
 
@@ -109,6 +120,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     let x = Xform { origin: rect.min + canvas.offset, zoom: canvas.zoom };
+    canvas.last = Some(x);
 
     let texture = cached_texture(app, ui.ctx(), index);
     let doc_rect = Rect::from_min_size(x.origin, size * x.zoom);

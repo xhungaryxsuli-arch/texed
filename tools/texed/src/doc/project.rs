@@ -455,7 +455,7 @@ mod tests {
         deep.shapes.push(pit);
         let content = Content {
             textures: vec![Entry { name: "deep".into(), tex: deep }, Entry { name: "flat".into(), tex: flat }],
-            blocks: vec![Block { name: "Stone".into(), sides: std::array::from_fn(|i| if i == 0 { "deep" } else { "flat" }.into()), liquid: false }],
+            blocks: vec![Block { name: "Stone".into(), sides: std::array::from_fn(|i| if i == 0 { "deep" } else { "flat" }.into()), liquid: false, transparent: false }],
             entities: Vec::new(),
         };
         let baked = bake(&content);

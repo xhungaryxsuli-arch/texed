@@ -10,11 +10,12 @@ use egui::{Color32, Painter, Pos2, Rect, Shape as Paint, Stroke, StrokeKind, Vec
 const FAINT: Color32 = Color32::from_rgba_premultiplied(90, 90, 90, 90);
 const ACCENT: Color32 = Color32::from_rgb(255, 200, 40);
 const HANDLE_COLOR: Color32 = Color32::from_rgb(90, 180, 255);
+const HOVER: Color32 = Color32::from_rgb(120, 200, 255);
 
 pub fn paint(app: &App, painter: &Painter, x: Xform, hover: Option<Pos2>) {
     let Some(shapes) = app.shapes() else { return };
     for (i, shape) in shapes.iter().enumerate().filter(|(_, s)| s.visible) {
-        let selected = app.selected == Some(i);
+        let selected = app.selection.contains(i);
         let stroke = if selected { Stroke::new(1.5, ACCENT) } else { Stroke::new(1.0, FAINT) };
         for contour in &shape.contours {
             let points = flatten_contour(contour).into_iter().map(|p| x.to_screen(p)).collect();
@@ -22,17 +23,44 @@ pub fn paint(app: &App, painter: &Painter, x: Xform, hover: Option<Pos2>) {
         }
     }
 
-    if let Some(sel) = app.selected.filter(|&s| s < shapes.len()) {
+    // Kijelölő eszköz: az egér alatti (nem kijelölt) alakzat körvonala kiemelve, hogy látszódjon, mit fog meg.
+    if app.tool == Tool::Select
+        && matches!(app.tools.drag, Drag::None)
+        && let Some(h) = hover
+        && let Some(i) = super::pick(shapes, x.to_doc(h), 4.0 / x.zoom).filter(|&i| !app.selection.contains(i))
+    {
+        for contour in &shapes[i].contours {
+            let points = flatten_contour(contour).into_iter().map(|p| x.to_screen(p)).collect();
+            painter.add(Paint::closed_line(points, Stroke::new(1.0, HOVER)));
+        }
+    }
+    if app.tool == Tool::Select
+        && let Some(r) = app.selection_bounds()
+    {
+        if app.selection.len() > 1 {
+            for i in app.selection.sorted() {
+                let b = shapes[i].bounds();
+                painter.rect_stroke(Rect::from_two_pos(x.to_screen(b.min), x.to_screen(b.max)), 0.0, Stroke::new(1.0, ACCENT.gamma_multiply(0.3)), StrokeKind::Outside);
+            }
+        }
+        let screen = Rect::from_two_pos(x.to_screen(r.min), x.to_screen(r.max));
+        painter.rect_stroke(screen, 0.0, Stroke::new(1.0, ACCENT.gamma_multiply(0.6)), StrokeKind::Outside);
+        for c in corners(r) {
+            square(painter, x.to_screen(c), true);
+        }
+    }
+    if let Drag::Marquee { start, .. } = app.tools.drag
+        && let Some(h) = hover
+    {
+        let r = Rect::from_two_pos(x.to_screen(start), h);
+        painter.rect_filled(r, 0.0, HANDLE_COLOR.gamma_multiply(0.12));
+        painter.rect_stroke(r, 0.0, Stroke::new(1.0, HANDLE_COLOR), StrokeKind::Middle);
+    }
+
+    if let Some(sel) = app.selected().filter(|&s| s < shapes.len()) {
         let shape = &shapes[sel];
         match app.tool {
-            Tool::Select => {
-                let r = shape.bounds();
-                let screen = Rect::from_two_pos(x.to_screen(r.min), x.to_screen(r.max));
-                painter.rect_stroke(screen, 0.0, Stroke::new(1.0, ACCENT.gamma_multiply(0.6)), StrokeKind::Outside);
-                for c in corners(r) {
-                    square(painter, x.to_screen(c), true);
-                }
-            }
+            Tool::Select => {}
             Tool::Nodes | Tool::Pen => {
                 for (c, contour) in shape.contours.iter().enumerate() {
                     for (n, node) in contour.iter().enumerate() {

@@ -1,7 +1,7 @@
 //! A vászon eszközei: kijelölés, csomópont-szerkesztés, toll, téglalap, ellipszis. Mindegyik a
 //! vászon `Response`-át kapja (egér) és a `Xform`-ot (dokumentum ↔ képernyő).
 
-mod clipboard;
+pub mod clipboard;
 mod draw;
 mod nodes;
 mod overlay;
@@ -36,6 +36,16 @@ impl Tool {
         }
     }
 
+    pub fn icon(self) -> &'static str {
+        match self {
+            Tool::Select => "⬉",
+            Tool::Nodes => "⚓",
+            Tool::Pen => "🖊",
+            Tool::Rect => "◻",
+            Tool::Ellipse => "⭕",
+        }
+    }
+
     pub fn key(self) -> Key {
         match self {
             Tool::Select => Key::V,
@@ -48,7 +58,7 @@ impl Tool {
 
     pub fn help(self) -> &'static str {
         match self {
-            Tool::Select => "kattintás: kijelölés · húzás: mozgatás (Alt: másolat) · sarok: méretezés (Shift: arány) · nyilak, Del · Ctrl+C/X/V/D",
+            Tool::Select => "katt.: kijelölés (Ctrl/Shift: hozzáad/elvesz, Alt: az alatta lévő) · húzás üres helyen vagy Ctrl/Shift-tel: keret · kijelölt húzása: mozgatás (Alt: másolat) · sarok: méretezés · jobb katt.: menü",
             Tool::Nodes => "pont húzása: mozgatás (Alt: fogantyúk kihúzása) · szakasz húzása: görbítés · fogantyú (Alt: törött) · dupla katt.: sarok/sima, új pont · Del",
             Tool::Pen => "katt.: új pont · lerakott pont húzása: mozgatás · első pontra katt. vagy Enter: kész (Shift: lyuk) · a kijelölt alakzat pontja/szakasza húzható · Backspace, Esc",
             Tool::Rect | Tool::Ellipse => "húzás: új alakzat (Shift: négyzet/kör)",
@@ -62,8 +72,12 @@ enum Drag {
     #[default]
     None,
     Pan,
-    Move { start: Pos2, original: Shape },
-    Scale { anchor: Pos2, corner: Pos2, original: Shape },
+    /// A kijelölt alakzatok mozgatása (index, eredeti).
+    Move { start: Pos2, originals: Vec<(usize, Shape)> },
+    /// A kijelölés méretezése a közös befoglaló téglalap sarkánál.
+    Scale { anchor: Pos2, corner: Pos2, originals: Vec<(usize, Shape)> },
+    /// Keretes kijelölés (dokumentum-koordinátában). `additive`: Ctrl/Shift, a meglévőhöz ad.
+    Marquee { start: Pos2, additive: bool },
     Node { contour: usize, node: usize, part: nodes::Part },
     /// Szakasz hajlítása: a `t`-nél fogott pont követi az egeret.
     Bend { contour: usize, segment: usize, t: f32, start: Pos2, original: Vec<Node> },
@@ -80,11 +94,15 @@ pub struct ToolState {
     pen: Vec<Node>,
     /// Kijelölt csomópont (kontúr, pont) a kijelölt alakzatban.
     node: Option<(usize, usize)>,
+    /// A menüből kért beillesztés módja (a vágólap tartalma a következő képkockában jön).
+    pub paste: Option<clipboard::PasteMode>,
+    /// Ahol a jobb-klikkes menü nyílt (dokumentum-koordináta): ide illeszt a „Beillesztés ide”.
+    pub menu_at: Option<Pos2>,
 }
 
 impl Default for ToolState {
     fn default() -> Self {
-        Self { snap: 1.0, drag: Drag::None, pen: Vec::new(), node: None }
+        Self { snap: 1.0, drag: Drag::None, pen: Vec::new(), node: None, paste: None, menu_at: None }
     }
 }
 
@@ -104,7 +122,7 @@ impl ToolState {
         if self.snap > 0.0 { (d / self.snap).round() * self.snap } else { d }
     }
 
-    fn step(&self) -> f32 {
+    pub fn step(&self) -> f32 {
         if self.snap > 0.0 { self.snap } else { 1.0 }
     }
 }
@@ -133,6 +151,7 @@ pub fn interact(app: &mut App, response: &Response, x: Xform) {
     if response.drag_stopped() {
         app.tools.drag = Drag::None;
     }
+    super::menu::canvas_menu(app, response, x);
     if !ctx.egui_wants_keyboard_input() {
         keys(app, &ctx);
     }
@@ -147,28 +166,47 @@ fn keys(app: &mut App, ctx: &egui::Context) {
         return;
     }
     if pressed(Key::Escape) {
-        app.selected = None;
+        app.selection.clear();
         app.tools.node = None;
     }
-    let Some(sel) = app.selected else { return };
+    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::A)) {
+        let n = app.shapes().map_or(0, Vec::len);
+        let pickable: Vec<usize> = (0..n).filter(|&i| app.shapes().is_some_and(|s| s[i].visible && !s[i].locked)).collect();
+        app.selection.set_many(pickable);
+    }
+    if app.selection.is_empty() {
+        return;
+    }
     if pressed(Key::Delete) || pressed(Key::Backspace) {
         if app.tool == Tool::Nodes && app.tools.node.is_some() {
             nodes::delete_selected(app);
-        } else if let Some(shapes) = app.shapes_mut() {
-            shapes.remove(sel);
-            app.selected = None;
+        } else {
+            app.delete_selected();
         }
         return;
     }
     if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::D)) {
-        let step = app.tools.step();
-        if let Some(shapes) = app.shapes_mut() {
-            let mut copy = shapes[sel].clone();
-            copy.name += " másolat";
-            copy.translate(Vec2::splat(step));
-            shapes.push(copy);
-            app.selected = Some(shapes.len() - 1);
+        app.duplicate_selected(Vec2::splat(app.tools.step()));
+        return;
+    }
+    // Rétegsorrend, mint a Photoshopban: Ctrl+] / Ctrl+[ (Shift-tel: legfelülre / legalulra).
+    let order = ctx.input_mut(|i| {
+        use super::actions::Order;
+        let cs = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+        if i.consume_key(cs, Key::CloseBracket) {
+            Some(Order::Top)
+        } else if i.consume_key(cs, Key::OpenBracket) {
+            Some(Order::Bottom)
+        } else if i.consume_key(egui::Modifiers::COMMAND, Key::CloseBracket) {
+            Some(Order::Up)
+        } else if i.consume_key(egui::Modifiers::COMMAND, Key::OpenBracket) {
+            Some(Order::Down)
+        } else {
+            None
         }
+    });
+    if let Some(order) = order {
+        app.reorder_selected(order);
         return;
     }
     let step = app.tools.step();
@@ -177,16 +215,19 @@ fn keys(app: &mut App, ctx: &egui::Context) {
         .filter(|(k, _)| pressed(*k))
         .map(|(_, d)| d * step)
         .fold(Vec2::ZERO, |a, b| a + b);
-    if nudge != Vec2::ZERO
-        && let Some(shapes) = app.shapes_mut()
-    {
-        shapes[sel].translate(nudge);
+    if nudge != Vec2::ZERO {
+        app.translate_selected(nudge);
     }
 }
 
-/// A legfelső látható alakzat a ponton, vagy aminek a körvonala `tol` texelen belül van.
-fn pick(shapes: &[Shape], p: Pos2, tol: f32) -> Option<usize> {
-    shapes.iter().enumerate().rev().filter(|(_, s)| s.visible).find(|(_, s)| s.contains(p) || near_outline(s, p, tol)).map(|(i, _)| i)
+/// A legfelső látható, nem zárolt alakzat a ponton, vagy aminek a körvonala `tol` texelen belül van.
+pub fn pick(shapes: &[Shape], p: Pos2, tol: f32) -> Option<usize> {
+    pick_all(shapes, p, tol).next()
+}
+
+/// Az összes eltalált alakzat felülről lefelé.
+fn pick_all(shapes: &[Shape], p: Pos2, tol: f32) -> impl Iterator<Item = usize> + '_ {
+    shapes.iter().enumerate().rev().filter(|(_, s)| s.visible && !s.locked).filter(move |(_, s)| s.contains(p) || near_outline(s, p, tol)).map(|(i, _)| i)
 }
 
 fn near_outline(shape: &Shape, p: Pos2, tol: f32) -> bool {

@@ -73,7 +73,7 @@ fn finish_pen(app: &mut App, as_hole: bool) {
         app.status = "a kontúrhoz legalább 3 pont kell".into();
         return;
     }
-    match (as_hole, app.selected) {
+    match (as_hole, app.selected()) {
         (true, Some(sel)) => {
             if let Some(shapes) = app.shapes_mut() {
                 shapes[sel].contours.push(contour);
@@ -122,5 +122,6 @@ fn add_shape(app: &mut App, mut shape: Shape, kind: &str) {
     shape.name = format!("{kind} {}", shapes.len() + 1);
     shape.color = Some(paint);
     shapes.push(shape);
-    app.selected = Some(shapes.len() - 1);
+    let last = shapes.len() - 1;
+    app.selection.set(Some(last));
 }

@@ -1,33 +1,132 @@
-//! Jobb oldal, felül: a textúra beállításai, a rétegek (alakzatok) és a kijelölt alakzat csatornái.
+//! Jobb oldal, felül: fent a kijelölés gyorsgombjai (szín, rétegsorrend, forgatás, törlés), alatta a
+//! rétegek, a kijelölt alakzat csatornái, végül lenyithatóan a textúra beállításai és az animáció.
 
 use super::App;
+use super::actions::{Order, Turn};
 use crate::doc::Texture;
 use crate::doc::raster::{MAX_LEVELS, rasterize};
 use crate::doc::shape::{NormalMode, Shape};
-use egui::{DragValue, Slider};
+use egui::{Button, Color32, CollapsingHeader, DragValue, RichText, Slider};
+
+/// A textúra összegző sora (POM szintek, normal map, világítás). Raszterizálni kell hozzá, ezért csak
+/// változáskor számolódik újra (régen minden képkockában: ez volt az egyik akadás oka).
+#[derive(Default)]
+pub struct Stats {
+    key: Option<(usize, u64)>,
+    text: String,
+}
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let Some(index) = app.current else {
         ui.label("Nincs kiválasztott textúra.");
         return;
     };
-    texture_settings(app, ui, index);
+    selection_bar(app, ui);
     ui.separator();
-    super::anim::show(app, ui, index);
-    ui.separator();
-    layers(app, ui);
-    ui.separator();
-    if let Some(sel) = app.selected {
-        ui.heading("Alakzat");
-        let shape = &mut app.project.content.textures[index].tex.shapes[sel];
-        ui.horizontal(|ui| {
-            ui.label("Név");
-            ui.text_edit_singleline(&mut shape.name);
-        });
-        color_row(app, ui, index, sel);
-        shape_settings(ui, &mut app.project.content.textures[index].tex.shapes[sel]);
-    } else {
-        ui.weak("Nincs kijelölt alakzat.");
+    CollapsingHeader::new(RichText::new("☰ Rétegek").strong()).id_salt("layers_header").default_open(true).show(ui, |ui| layers(app, ui));
+    let title = match (app.selection.len(), app.selected()) {
+        (0, _) | (_, None) => "✏ Alakzat".to_string(),
+        (1, Some(sel)) => format!("✏ Alakzat: {}", app.project.content.textures[index].tex.shapes[sel].name),
+        (n, Some(_)) => format!("✏ Alakzat ({n} kijelölve)"),
+    };
+    CollapsingHeader::new(RichText::new(title).strong()).id_salt("shape_header").default_open(true).show(ui, |ui| shape_panel(app, ui, index));
+    let size = app.project.content.textures[index].tex.size;
+    CollapsingHeader::new(RichText::new(format!("🖼 Textúra  {}×{}", size[0], size[1])).strong())
+        .id_salt("texture_header")
+        .default_open(false)
+        .show(ui, |ui| texture_settings(app, ui, index));
+    let Some(index) = app.current else { return };
+    let animated = app.project.content.textures[index].tex.animation.is_some();
+    CollapsingHeader::new(RichText::new(if animated { "▶ Animáció (be)" } else { "▶ Animáció" }).strong())
+        .id_salt("anim_header")
+        .default_open(animated)
+        .show(ui, |ui| super::anim::show(app, ui, index));
+}
+
+/// A kijelölésre ható gyorsgombok egy sorban.
+fn selection_bar(app: &mut App, ui: &mut egui::Ui) {
+    let any = !app.selection.is_empty();
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 3.0;
+        // A szín: a kijelöltek (az elsődleges) színe, vagy ha nincs kijelölés, az új alakzatoké.
+        let shown = app.selected().and_then(|i| app.shapes().and_then(|s| s[i].color)).unwrap_or(app.paint);
+        if let Some(c) = super::palette::color_button(app, ui, "selection", shown)
+            && any
+        {
+            app.recolor_selected(c);
+        }
+        ui.separator();
+        let mut order = None;
+        for (icon, help, o) in [
+            ("⏫", "Legfelülre (Ctrl+Shift+])", Order::Top),
+            ("⏶", "Feljebb (Ctrl+])", Order::Up),
+            ("⏷", "Lejjebb (Ctrl+[)", Order::Down),
+            ("⏬", "Legalulra (Ctrl+Shift+[)", Order::Bottom),
+        ] {
+            if ui.add_enabled(any, Button::new(icon)).on_hover_text(help).clicked() {
+                order = Some(o);
+            }
+        }
+        ui.separator();
+        let mut turn = None;
+        for (icon, t) in [("⟲", Turn::Rotate(3)), ("⟳", Turn::Rotate(1)), ("⬌", Turn::FlipH), ("⬍", Turn::FlipV)] {
+            if ui.add_enabled(any, Button::new(icon)).on_hover_text(t.name()).clicked() {
+                turn = Some(t);
+            }
+        }
+        ui.separator();
+        if ui.add_enabled(any, Button::new("⊞")).on_hover_text("Megkettőzés (Ctrl+D)").clicked() {
+            app.duplicate_selected(egui::Vec2::splat(app.tools.step()));
+        }
+        if ui.add_enabled(any, Button::new("🗑")).on_hover_text("Törlés (Del)").clicked() {
+            app.delete_selected();
+        }
+        if let Some(o) = order {
+            app.reorder_selected(o);
+        }
+        if let Some(t) = turn {
+            app.turn_selected(t);
+        }
+    });
+}
+
+fn shape_panel(app: &mut App, ui: &mut egui::Ui, index: usize) {
+    let Some(sel) = app.selected() else {
+        ui.weak("Nincs kijelölt alakzat. Kattints egyre, vagy húzz keretet (Ctrl/Shift: hozzáad).");
+        return;
+    };
+    if app.selection.len() > 1 {
+        ui.weak("A beállítás minden kijelöltre vonatkozik (a megjelenített érték az utoljára kijelölté).");
+    }
+    let before = app.project.content.textures[index].tex.shapes[sel].clone();
+    let shape = &mut app.project.content.textures[index].tex.shapes[sel];
+    ui.horizontal(|ui| {
+        ui.label("Név");
+        ui.text_edit_singleline(&mut shape.name);
+    });
+    color_row(app, ui, index, sel);
+    shape_settings(ui, &mut app.project.content.textures[index].tex.shapes[sel]);
+
+    // Az elsődlegesen átállított csatornák a többi kijelöltre is.
+    let after = app.project.content.textures[index].tex.shapes[sel].clone();
+    if after != before {
+        let others: Vec<usize> = app.selection.sorted().into_iter().filter(|&i| i != sel).collect();
+        let shapes = &mut app.project.content.textures[index].tex.shapes;
+        for i in others {
+            let s = &mut shapes[i];
+            if after.color != before.color {
+                s.color = after.color;
+            }
+            if after.depth != before.depth {
+                s.depth = after.depth;
+            }
+            if after.emissive != before.emissive {
+                s.emissive = after.emissive;
+            }
+            if after.normal != before.normal {
+                s.normal = after.normal;
+            }
+        }
     }
 }
 
@@ -48,7 +147,6 @@ fn color_row(app: &mut App, ui: &mut egui::Ui, index: usize, sel: usize) {
 }
 
 fn texture_settings(app: &mut App, ui: &mut egui::Ui, index: usize) {
-    ui.heading("Textúra");
     let mut name = app.project.content.textures[index].name.clone();
     ui.horizontal(|ui| {
         ui.label("Név");
@@ -85,8 +183,8 @@ fn texture_settings(app: &mut App, ui: &mut egui::Ui, index: usize) {
     });
     ui.horizontal(|ui| {
         ui.label("Méretezéskor");
-        ui.selectable_value(stretch, true, "nyújt").on_hover_text("Az alakzatok arányosan követik (ugyanaz a kép, más felbontás)");
-        ui.selectable_value(stretch, false, "vászon").on_hover_text("Az alakzatok a helyükön maradnak: a vászon jobbra és lefelé bővül vagy vágódik");
+        ui.selectable_value(stretch, true, "↔ nyújt").on_hover_text("Az alakzatok arányosan követik (ugyanaz a kép, más felbontás)");
+        ui.selectable_value(stretch, false, "⛶ vászon").on_hover_text("Az alakzatok a helyükön maradnak: a vászon jobbra és lefelé bővül vagy vágódik");
     });
     if size != tex.size {
         tex.resize(size, *stretch);
@@ -99,94 +197,82 @@ fn texture_settings(app: &mut App, ui: &mut egui::Ui, index: usize) {
         ui.add(DragValue::new(&mut tex.depth).speed(0.05).range(0.25..=8.0).suffix(" texel"))
             .on_hover_text("Egy mélységi szint (POM) hány texel mély a játékban");
     });
-    let maps = rasterize(tex, 1);
-    let levels = maps.levels();
-    let pom = if levels > 0 { format!("POM: {levels} szint ({} lépés)", levels) } else { "POM: nincs (nincs mélység)".into() };
-    let yes = |b: bool| if b { "van" } else { "nincs" };
-    ui.weak(format!("{pom} · normal map: {} · világítás: {}", yes(maps.has_normals()), yes(maps.has_emissive())));
+    let key = (index, app.revision);
+    if app.tex_stats.key != Some(key) {
+        let maps = rasterize(&app.project.content.textures[index].tex, 1);
+        let levels = maps.levels();
+        let pom = if levels > 0 { format!("POM: {levels} szint ({levels} lépés)") } else { "POM: nincs (nincs mélység)".into() };
+        let yes = |b: bool| if b { "van" } else { "nincs" };
+        app.tex_stats = Stats { key: Some(key), text: format!("{pom} · normal map: {} · világítás: {}", yes(maps.has_normals()), yes(maps.has_emissive())) };
+    }
+    ui.weak(&app.tex_stats.text);
 }
 
 fn layers(app: &mut App, ui: &mut egui::Ui) {
-    ui.horizontal(|ui| {
-        ui.heading("Rétegek");
-        let Some(sel) = app.selected else { return };
-        let count = app.shapes().map_or(0, Vec::len);
-        let shapes = app.shapes_mut().unwrap();
-        if ui.small_button("⏶").on_hover_text("Feljebb").clicked() && sel + 1 < count {
-            shapes.swap(sel, sel + 1);
-            app.selected = Some(sel + 1);
-        } else if ui.small_button("⏷").on_hover_text("Lejjebb").clicked() && sel > 0 {
-            shapes.swap(sel, sel - 1);
-            app.selected = Some(sel - 1);
-        } else if ui.small_button("🗐").on_hover_text("Másolat (Ctrl+D)").clicked() {
-            let copy = Shape { name: format!("{} másolat", shapes[sel].name), ..shapes[sel].clone() };
-            shapes.insert(sel + 1, copy);
-            app.selected = Some(sel + 1);
-        } else if ui.small_button("🗑").on_hover_text("Törlés (Del)").clicked() {
-            shapes.remove(sel);
-            app.selected = None;
+    let mut clicked: Option<(usize, egui::Modifiers)> = None;
+    let mut rows: Vec<(usize, egui::Response)> = Vec::new();
+    let selection = app.selection.clone();
+    let Some(shapes) = app.shapes_mut() else { return };
+    let count = shapes.len();
+    egui::ScrollArea::vertical().id_salt("layers").max_height(260.0).show(ui, |ui| {
+        // Felül a legfelső réteg, mint a rajzprogramokban.
+        for (i, shape) in shapes.iter_mut().enumerate().rev() {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let eye = if shape.visible { "👁" } else { "➖" };
+                if ui.add(Button::new(eye).frame(false)).on_hover_text(if shape.visible { "Elrejtés" } else { "Megjelenítés" }).clicked() {
+                    shape.visible = !shape.visible;
+                }
+                let lock = if shape.locked { RichText::new("🔒") } else { RichText::new("🔓").weak() };
+                if ui.add(Button::new(lock).frame(false)).on_hover_text(if shape.locked { "Zárolt: a vásznon nem fogható meg. Kattints a feloldáshoz." } else { "Zárolás (a vásznon nem jelölhető ki, nem mozdul)" }).clicked() {
+                    shape.locked = !shape.locked;
+                }
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                match shape.color {
+                    Some(c) => ui.painter().rect_filled(rect, 2.0, Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3])),
+                    None => ui.painter().rect_stroke(rect, 2.0, egui::Stroke::new(1.0, Color32::GRAY), egui::StrokeKind::Inside),
+                };
+                let mut label = RichText::new(&shape.name);
+                if !shape.visible {
+                    label = label.weak();
+                }
+                let r = ui.selectable_label(selection.contains(i), label);
+                if let Some(d) = shape.depth {
+                    ui.weak(format!("⬇{d}"));
+                }
+                if r.clicked() {
+                    clicked = Some((i, ui.input(|inp| inp.modifiers)));
+                }
+                rows.push((i, r));
+            });
         }
     });
-    let mut clicked = None;
-    let mut action: Option<(usize, u8)> = None;
-    let selected = app.selected;
-    if let Some(shapes) = app.shapes_mut() {
-        egui::ScrollArea::vertical().id_salt("layers").max_height(220.0).show(ui, |ui| {
-            // Felül a legfelső réteg, mint a rajzprogramokban.
-            for (i, shape) in shapes.iter_mut().enumerate().rev() {
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut shape.visible, "");
-                    if let Some(c) = shape.color {
-                        let (rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-                        ui.painter().rect_filled(rect, 2.0, egui::Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]));
-                    }
-                    let mut label = shape.name.clone();
-                    if let Some(d) = shape.depth {
-                        label += &format!("  ↓{d}");
-                    }
-                    let r = ui.selectable_label(selected == Some(i), label);
-                    if r.clicked() {
-                        clicked = Some(i);
-                    }
-                    r.context_menu(|ui| {
-                        for (n, text) in ["Feljebb", "Lejjebb", "🗐 Másolat", "🗑 Törlés"].into_iter().enumerate() {
-                            if ui.button(text).clicked() {
-                                action = Some((i, n as u8));
-                                ui.close();
-                            }
-                        }
-                    });
-                });
-            }
-        });
+    if count == 0 {
+        ui.weak("Még nincs alakzat: rajzolj egyet a Téglalap (R), Ellipszis (E) vagy Toll (P) eszközzel.");
     }
-    if clicked.is_some() {
-        app.selected = clicked;
+    // Kattintás: csak ez; Ctrl: hozzáad/elvesz; Shift: tartomány az elsődlegestől.
+    if let Some((i, m)) = clicked {
+        if m.command {
+            app.selection.toggle(i);
+        } else if m.shift
+            && let Some(from) = app.selected()
+        {
+            let (a, b) = (from.min(i), from.max(i));
+            app.selection.set_many((a..=b).filter(|&k| k != i).chain([i]));
+        } else {
+            app.selection.set(Some(i));
+        }
         app.tools.reset();
     }
-    if let Some((i, n)) = action {
-        if let Some(shapes) = app.shapes_mut() {
-            match n {
-                0 if i + 1 < shapes.len() => {
-                    shapes.swap(i, i + 1);
-                    app.selected = Some(i + 1);
-                }
-                1 if i > 0 => {
-                    shapes.swap(i, i - 1);
-                    app.selected = Some(i - 1);
-                }
-                2 => {
-                    let copy = Shape { name: format!("{} másolat", shapes[i].name), ..shapes[i].clone() };
-                    shapes.insert(i + 1, copy);
-                    app.selected = Some(i + 1);
-                }
-                3 => {
-                    shapes.remove(i);
-                    app.selected = None;
-                }
-                _ => {}
-            }
+    // Jobb klikk egy soron: ha nem volt kijelölve, csak az lesz; a menü ugyanaz, mint a vásznon.
+    for (i, r) in rows {
+        if r.secondary_clicked() && !app.selection.contains(i) {
+            app.selection.set(Some(i));
         }
+        r.context_menu(|ui| {
+            ui.set_min_width(210.0);
+            super::menu::selection_menu(app, ui);
+        });
     }
 }
 

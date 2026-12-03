@@ -27,10 +27,9 @@ impl State {
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui, index: usize) {
-    ui.heading("Animáció");
     if app.project.content.textures[index].tex.animation.is_none() {
         app.anim.preview = false;
-        if ui.button("Animálttá tesz").on_hover_text("Kulcskockás mozgás az alakzatokon; exportkor képkockákra bomlik").clicked() {
+        if ui.button("▶ Animálttá tesz").on_hover_text("Kulcskockás mozgás az alakzatokon; exportkor képkockákra bomlik").clicked() {
             app.project.content.textures[index].tex.animation = Some(TexAnim::new());
         }
         return;
@@ -50,7 +49,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, index: usize) {
     app.anim.time = app.anim.time.rem_euclid(length.max(0.01));
 
     ui.horizontal(|ui| {
-        ui.checkbox(&mut app.anim.preview, "Előnézet").on_hover_text("A vászon az időpont szerinti állást mutatja (csak olvasható)");
+        ui.checkbox(&mut app.anim.preview, "🔍 Előnézet").on_hover_text("A vászon az időpont szerinti állást mutatja (csak olvasható)");
         let label = if app.anim.playing { "⏸" } else { "▶" };
         if ui.button(label).clicked() {
             app.anim.playing = !app.anim.playing;
@@ -63,7 +62,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, index: usize) {
     }
     ui.add(egui::Slider::new(&mut app.anim.time, 0.0..=length).text("idő (s)").fixed_decimals(2));
 
-    if let Some(sel) = app.selected
+    if let Some(sel) = app.selected()
         && sel < app.project.content.textures[index].tex.shapes.len()
     {
         pose_rows(app, ui, index, sel);
@@ -71,7 +70,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, index: usize) {
         ui.weak("Jelölj ki egy alakzatot a mozgatásához.");
     }
 
-    if ui.small_button("Animáció törlése").clicked() {
+    if ui.small_button("🗑 Animáció törlése").clicked() {
         app.project.content.textures[index].tex.animation = None;
         app.anim.preview = false;
         app.anim.playing = false;

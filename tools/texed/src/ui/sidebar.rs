@@ -32,9 +32,9 @@ impl State {
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
-        ui.selectable_value(&mut app.sidebar.tab, Tab::Textures, "Textúrák");
-        ui.selectable_value(&mut app.sidebar.tab, Tab::Blocks, "Blokkok");
-        ui.selectable_value(&mut app.sidebar.tab, Tab::Entities, "Entitások");
+        ui.selectable_value(&mut app.sidebar.tab, Tab::Textures, "🖼 Textúrák");
+        ui.selectable_value(&mut app.sidebar.tab, Tab::Blocks, "⬛ Blokkok");
+        ui.selectable_value(&mut app.sidebar.tab, Tab::Entities, "🎬 Entitások");
     });
     ui.separator();
     match app.sidebar.tab {
@@ -46,18 +46,18 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 
 fn textures(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
-        if ui.button("+ Új").clicked() {
+        if ui.button("➕ Új").clicked() {
             let index = app.project.add_texture("uj", Texture::with_background([Texture::DEFAULT_SIZE; 2], [120, 120, 120, 255]));
             app.select_texture(Some(index));
         }
         if let Some(i) = app.current {
-            if ui.button("Másolat").clicked() {
+            if ui.button("🗐 Másolat").clicked() {
                 let entry = app.project.content.textures[i].clone();
                 let index = app.project.add_texture(&entry.name, entry.tex);
                 app.select_texture(Some(index));
             }
             let users = app.project.texture_users(&app.project.content.textures[i].name);
-            let delete = ui.add_enabled(users.is_empty(), egui::Button::new("Törlés"));
+            let delete = ui.add_enabled(users.is_empty(), egui::Button::new("🗑 Törlés"));
             if delete.on_disabled_hover_text(format!("használja: {}", users.join(", "))).clicked() {
                 app.project.content.textures.remove(i);
                 let count = app.project.content.textures.len();
@@ -80,12 +80,12 @@ fn textures(app: &mut App, ui: &mut egui::Ui) {
                 clicked = Some(i);
             }
             r.context_menu(|ui| {
-                if ui.button("Másolat").clicked() {
+                if ui.button("🗐 Másolat").clicked() {
                     tex_action = Some((i, false));
                     ui.close();
                 }
                 let users = app.project.texture_users(&entry.name);
-                let del = ui.add_enabled(users.is_empty(), egui::Button::new("Törlés"));
+                let del = ui.add_enabled(users.is_empty(), egui::Button::new("🗑 Törlés"));
                 if del.on_disabled_hover_text(format!("használja: {}", users.join(", "))).clicked() {
                     tex_action = Some((i, true));
                     ui.close();
@@ -124,7 +124,7 @@ fn starter(kind: ModelKind, texture: &str) -> EntityModel {
 
 fn entities(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
-        ui.menu_button("+ Új", |ui| {
+        ui.menu_button("➕ Új", |ui| {
             for kind in ModelKind::ALL {
                 let hint = match kind {
                     ModelKind::Entity => "Mozgó, animálható, több részes",
@@ -145,12 +145,12 @@ fn entities(app: &mut App, ui: &mut egui::Ui) {
             }
         });
         if let Some(i) = app.entity.current {
-            if ui.button("Másolat").clicked() {
+            if ui.button("🗐 Másolat").clicked() {
                 let entry = app.project.content.entities[i].clone();
                 let index = app.project.add_entity(&entry.name, entry.model);
                 app.entity.select_entity(Some(index));
             }
-            if ui.button("Törlés").clicked() {
+            if ui.button("🗑 Törlés").clicked() {
                 app.project.content.entities.remove(i);
                 let count = app.project.content.entities.len();
                 app.entity.select_entity((count > 0).then(|| i.min(count - 1)));
@@ -179,11 +179,11 @@ fn entities(app: &mut App, ui: &mut egui::Ui) {
                 clicked = Some(i);
             }
             r.context_menu(|ui| {
-                if ui.button("Másolat").clicked() {
+                if ui.button("🗐 Másolat").clicked() {
                     ent_action = Some((i, false));
                     ui.close();
                 }
-                if ui.button("Törlés").clicked() {
+                if ui.button("🗑 Törlés").clicked() {
                     ent_action = Some((i, true));
                     ui.close();
                 }
@@ -223,7 +223,7 @@ fn blocks(app: &mut App, ui: &mut egui::Ui) {
         ui.add(egui::TextEdit::singleline(&mut app.sidebar.new_block).hint_text("Blokk neve").desired_width(130.0));
         let name = app.sidebar.new_block.trim().to_string();
         let free = !name.is_empty() && !app.project.content.blocks.iter().any(|b| b.name == name);
-        if ui.add_enabled(free, egui::Button::new("+ Blokk")).clicked() {
+        if ui.add_enabled(free, egui::Button::new("➕ Blokk")).clicked() {
             app.project.content.blocks.push(Block { name, sides: std::array::from_fn(|_| first.clone()), liquid: false, transparent: false });
             app.sidebar.new_block.clear();
         }
@@ -265,10 +265,10 @@ fn blocks(app: &mut App, ui: &mut egui::Ui) {
                 ui.checkbox(&mut block.transparent, "Átlátszó").on_hover_text("Kivágott (alfa) csempe, pl. lomb: nem takarja a szomszédos oldalakat, de tömör");
                 ui.checkbox(&mut block.liquid, "Folyadék").on_hover_text("Nem tömör, nem kerül a chunk meshbe (víz): a lapjait a játék rajzoltatja");
                 ui.horizontal(|ui| {
-                    if ui.small_button("Előnézet").clicked() {
+                    if ui.small_button("🔍 Előnézet").clicked() {
                         preview = Some(bi);
                     }
-                    if ui.small_button("Törlés").clicked() {
+                    if ui.small_button("🗑 Törlés").clicked() {
                         remove = Some(bi);
                     }
                 });

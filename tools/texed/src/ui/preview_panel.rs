@@ -18,7 +18,13 @@ pub struct State {
     settings: Settings,
     target: Target,
     cache: Option<(Key, TextureHandle)>,
+    /// Az utolsó render ideje (s); húzás közben legfeljebb `THROTTLE`-ként frissül.
+    rendered_at: f64,
 }
+
+/// Húzás (szerkesztés) közben ennyi másodpercenként rajzolódik újra az előnézet: a CPU-s render és a
+/// hat oldal raszterizálása képkockánként a vászon akadását okozta.
+const THROTTLE: f64 = 0.15;
 
 #[derive(Clone, Copy, PartialEq)]
 struct Key {
@@ -30,7 +36,7 @@ struct Key {
 
 impl Default for State {
     fn default() -> Self {
-        Self { settings: Settings::default(), target: Target::Texture, cache: None }
+        Self { settings: Settings::default(), target: Target::Texture, cache: None, rendered_at: 0.0 }
     }
 }
 
@@ -93,6 +99,18 @@ fn render(app: &mut App, ctx: &egui::Context) -> Option<TextureHandle> {
     {
         return Some(texture.clone());
     }
+    // Csak a tartalom változott, és még tart a húzás: a régi kép marad egy darabig.
+    let now = ctx.input(|i| i.time);
+    if let Some((cached, texture)) = &app.preview.cache
+        && cached.revision != key.revision
+        && (Key { revision: key.revision, ..*cached }) == key
+        && ctx.input(|i| i.pointer.any_down())
+        && now - app.preview.rendered_at < THROTTLE
+    {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(THROTTLE));
+        return Some(texture.clone());
+    }
+    app.preview.rendered_at = now;
     let textures = &app.project.content.textures;
     let indices: [usize; 6] = match key.target {
         Target::Texture => [key.current?; 6],
@@ -105,8 +123,13 @@ fn render(app: &mut App, ctx: &egui::Context) -> Option<TextureHandle> {
             out
         }
     };
-    let maps: Vec<Maps> = indices.iter().map(|&i| rasterize(&textures[i].tex, 1)).collect();
-    let faces: [Face; 6] = std::array::from_fn(|side| Face { maps: &maps[side], level_depth: textures[indices[side]].tex.depth });
+    // Ugyanazt a textúrát csak egyszer raszterizálja (a szerkesztett textúra mind a hat oldalon az).
+    let mut unique: Vec<usize> = indices.to_vec();
+    unique.sort_unstable();
+    unique.dedup();
+    let maps: Vec<Maps> = unique.iter().map(|&i| rasterize(&textures[i].tex, 1)).collect();
+    let map_of = |side: usize| &maps[unique.binary_search(&indices[side]).unwrap()];
+    let faces: [Face; 6] = std::array::from_fn(|side| Face { maps: map_of(side), level_depth: textures[indices[side]].tex.depth });
     let pixels = preview::render(&faces, &key.settings, RESOLUTION);
     let image = ColorImage::from_rgba_unmultiplied([RESOLUTION as usize; 2], &pixels);
     let texture = ctx.load_texture("preview", image, TextureOptions::NEAREST);

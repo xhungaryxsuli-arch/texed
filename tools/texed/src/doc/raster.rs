@@ -37,34 +37,56 @@ pub fn rasterize(tex: &Texture, scale: u32) -> Maps {
     let mut emissive = vec![0u8; n];
 
     for shape in tex.shapes.iter().filter(|s| s.visible) {
-        let mask = coverage(shape, width, height, scale as f32);
         let bounds = shape.bounds();
-        for (i, _) in mask.iter().enumerate().filter(|(_, inside)| **inside) {
-            if let Some(c) = shape.color {
-                color[i] = blend(color[i], c);
+        // A normál pixelenként csak a domború módban változik; a többinél egyszer számoljuk.
+        let fixed_normal = match shape.normal {
+            NormalMode::Dome { .. } => None,
+            mode => Some(shape_normal(mode, Pos2::ZERO, bounds)),
+        };
+        spans(shape, width, height, scale as f32, |row, x0, x1| {
+            let start = (row * width) as usize;
+            for x in x0..x1 {
+                let i = start + x as usize;
+                if let Some(c) = shape.color {
+                    color[i] = blend(color[i], c);
+                }
+                if let Some(d) = shape.depth {
+                    depth[i] = d.min(MAX_LEVELS);
+                }
+                if let Some(e) = shape.emissive {
+                    emissive[i] = (e.min(100) as u32 * 255 / 100) as u8;
+                }
+                let n = match fixed_normal {
+                    Some(n) => n,
+                    None => shape_normal(shape.normal, pos2(x as f32 + 0.5, row as f32 + 0.5) / scale as f32, bounds),
+                };
+                if let Some(n) = n {
+                    normal[i] = n;
+                }
             }
-            if let Some(d) = shape.depth {
-                depth[i] = d.min(MAX_LEVELS);
-            }
-            if let Some(e) = shape.emissive {
-                emissive[i] = (e.min(100) as u32 * 255 / 100) as u8;
-            }
-            let p = pos2((i as u32 % width) as f32 + 0.5, (i as u32 / width) as f32 + 0.5) / scale as f32;
-            if let Some(n) = shape_normal(shape.normal, p, bounds) {
-                normal[i] = n;
-            }
-        }
+        });
     }
     Maps { width, height, color, depth, normal, emissive }
 }
 
-/// Melyik pixel közepe van az alakzatban (páros-páratlan szabály, soronkénti metszéspontokkal).
-fn coverage(shape: &Shape, width: u32, height: u32, scale: f32) -> Vec<bool> {
+/// Melyik pixel közepe van az alakzatban (páros-páratlan szabály, soronkénti metszéspontokkal):
+/// soronként a belső szakaszok `(sor, első, utolsó után)` alakban. Csak az alakzat sorain megy végig,
+/// és nem foglal a textúrával akkora maszkot (a 8x-os nézetben ez sokat számít).
+fn spans(shape: &Shape, width: u32, height: u32, scale: f32, mut out: impl FnMut(u32, u32, u32)) {
     let polygons: Vec<Vec<Pos2>> =
         shape.flatten().into_iter().map(|poly| poly.into_iter().map(|p| (p.to_vec2() * scale).to_pos2()).collect()).collect();
-    let mut mask = vec![false; (width * height) as usize];
+    let (mut top, mut bottom) = (f32::INFINITY, f32::NEG_INFINITY);
+    for p in polygons.iter().flatten() {
+        top = top.min(p.y);
+        bottom = bottom.max(p.y);
+    }
+    if !top.is_finite() {
+        return;
+    }
+    let first_row = (top - 0.5).ceil().max(0.0) as u32;
+    let last_row = ((bottom - 0.5).floor() as i64 + 1).clamp(0, height as i64) as u32;
     let mut xs = Vec::new();
-    for row in 0..height {
+    for row in first_row..last_row {
         let y = row as f32 + 0.5;
         xs.clear();
         for poly in &polygons {
@@ -79,13 +101,12 @@ fn coverage(shape: &Shape, width: u32, height: u32, scale: f32) -> Vec<bool> {
         for pair in xs.as_chunks::<2>().0 {
             // A pixel közepe (x + 0.5) a [bal, jobb) szakaszban.
             let first = (pair[0] - 0.5).ceil().max(0.0) as u32;
-            let last = ((pair[1] - 0.5).ceil() as i64).min(width as i64);
-            for x in first..last.max(0) as u32 {
-                mask[(row * width + x) as usize] = true;
+            let last = ((pair[1] - 0.5).ceil() as i64).clamp(0, width as i64) as u32;
+            if first < last {
+                out(row, first, last);
             }
         }
     }
-    mask
 }
 
 /// Az alakzat saját normálja a `p` pontban (`None`: automatikus).
