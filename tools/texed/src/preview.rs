@@ -68,7 +68,7 @@ fn shade(face: &Face, side: usize, point: V3, eye: V3, sun: V3, s: &Settings) ->
     let c0 = CORNERS[side][0].map(|v| v as f32);
     let rel = sub(point, c0);
     let maps = face.maps;
-    let size = maps.size as f32;
+    let size = maps.width as f32;
     let q0 = [dot(rel, t) * size, (1.0 + dot(rel, b)) * size];
     let to_eye = normalize(sub(eye, point));
     let view_t = [dot(to_eye, t), dot(to_eye, b), dot(to_eye, n)];

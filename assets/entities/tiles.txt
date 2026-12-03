@@ -1,0 +1,11 @@
+# A texed generálja (cargo run -p texed): az entitás-textúrák helye az atlaszban.
+# Formátum: src/engine/blocks/mod.rs (csak a tiles: szekció)
+tiles: entities, entities_mat
+malac_arc:   16, 0, 23, 7
+malac_bor:   0, 0, 15, 15
+malac_farok: 4, 16, 7, 19
+malac_fej:   24, 0, 31, 7
+malac_lab:   0, 16, 3, 21
+malac_orr:   8, 16, 11, 18, pom 2, depth 1
+
+blocks:

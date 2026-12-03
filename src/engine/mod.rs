@@ -9,6 +9,7 @@ mod assets;
 mod blocks;
 mod chunk_renderer;
 mod chunks;
+mod entity;
 pub(crate) mod internal;
 mod shadow_renderer;
 pub mod wgsl;
@@ -25,7 +26,10 @@ pub use chunk_renderer::{
 #[allow(unused_imports)]
 pub use chunks::{CHUNK_SIZE, CHUNK_VOLUME, Chunk, ChunkHandle, ChunkLoaded, ChunkUnloaded, Chunks, ChunksPlugin, world_to_chunk};
 #[allow(unused_imports)]
-pub use shadow_renderer::{CASCADES, Cascade, ShadowDesc, ShadowMap, ShadowPass, ShadowRenderer};
+#[allow(unused_imports)]
+pub use entity::*;
+#[allow(unused_imports)]
+pub use shadow_renderer::{CASCADES, Cascade, ShadowDesc, ShadowMap, ShadowPass, ShadowRenderer, ShadowRevision};
 
 #[allow(unused_imports)]
 pub use internal::{

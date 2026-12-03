@@ -1,9 +1,10 @@
-//! Bal oldal: a textúrák listája és a blokkok regisztrálása (melyik oldalra melyik textúra).
+//! Bal oldal: a textúrák listája, a blokkok regisztrálása (melyik oldalra melyik textúra) és az
+//! entitások listája (az „Entitások” fül entitás-módba kapcsolja a szerkesztőt).
 
 use super::App;
 use crate::doc::Texture;
 use crate::doc::project::Block;
-use f::engine::Side;
+use f::engine::{Cube, EntityModel, Part, Side};
 
 #[derive(Default)]
 pub struct State {
@@ -16,24 +17,37 @@ enum Tab {
     #[default]
     Textures,
     Blocks,
+    Entities,
+}
+
+impl State {
+    pub fn is_entities(&self) -> bool {
+        self.tab == Tab::Entities
+    }
+
+    pub fn show_textures(&mut self) {
+        self.tab = Tab::Textures;
+    }
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         ui.selectable_value(&mut app.sidebar.tab, Tab::Textures, "Textúrák");
         ui.selectable_value(&mut app.sidebar.tab, Tab::Blocks, "Blokkok");
+        ui.selectable_value(&mut app.sidebar.tab, Tab::Entities, "Entitások");
     });
     ui.separator();
     match app.sidebar.tab {
         Tab::Textures => textures(app, ui),
         Tab::Blocks => blocks(app, ui),
+        Tab::Entities => entities(app, ui),
     }
 }
 
 fn textures(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         if ui.button("+ Új").clicked() {
-            let index = app.project.add_texture("uj", Texture::with_background(Texture::DEFAULT_SIZE, [120, 120, 120, 255]));
+            let index = app.project.add_texture("uj", Texture::with_background([Texture::DEFAULT_SIZE; 2], [120, 120, 120, 255]));
             app.select_texture(Some(index));
         }
         if let Some(i) = app.current {
@@ -42,9 +56,9 @@ fn textures(app: &mut App, ui: &mut egui::Ui) {
                 let index = app.project.add_texture(&entry.name, entry.tex);
                 app.select_texture(Some(index));
             }
-            let used = app.project.content.blocks.iter().any(|b| b.sides.contains(&app.project.content.textures[i].name));
-            let delete = ui.add_enabled(!used, egui::Button::new("Törlés"));
-            if delete.on_disabled_hover_text("blokk használja").clicked() {
+            let users = app.project.texture_users(&app.project.content.textures[i].name);
+            let delete = ui.add_enabled(users.is_empty(), egui::Button::new("Törlés"));
+            if delete.on_disabled_hover_text(format!("használja: {}", users.join(", "))).clicked() {
                 app.project.content.textures.remove(i);
                 let count = app.project.content.textures.len();
                 app.current = None;
@@ -56,7 +70,7 @@ fn textures(app: &mut App, ui: &mut egui::Ui) {
     let mut clicked = None;
     egui::ScrollArea::vertical().id_salt("textures").show(ui, |ui| {
         for (i, entry) in app.project.content.textures.iter().enumerate() {
-            let label = format!("{}   {}px", entry.name, entry.tex.size);
+            let label = format!("{}   {}×{}", entry.name, entry.tex.size[0], entry.tex.size[1]);
             if ui.selectable_label(app.current == Some(i), label).clicked() {
                 clicked = Some(i);
             }
@@ -64,6 +78,54 @@ fn textures(app: &mut App, ui: &mut egui::Ui) {
     });
     if clicked.is_some() {
         app.select_texture(clicked);
+    }
+}
+
+fn entities(app: &mut App, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        if ui.button("+ Új").on_hover_text("Egy kockás kezdő modell").clicked() {
+            let texture = app.project.content.textures.first().map(|e| e.name.clone()).unwrap_or_default();
+            let mut part = Part::new("test", None, [0.0, 8.0, 0.0]);
+            part.cubes.push(Cube::new([-4.0, -4.0, -4.0], [8.0, 8.0, 8.0], &texture));
+            let model = EntityModel { parts: vec![part], animations: vec![] };
+            let index = app.project.add_entity("uj", model);
+            app.entity.select_entity(Some(index));
+        }
+        if let Some(i) = app.entity.current {
+            if ui.button("Másolat").clicked() {
+                let entry = app.project.content.entities[i].clone();
+                let index = app.project.add_entity(&entry.name, entry.model);
+                app.entity.select_entity(Some(index));
+            }
+            if ui.button("Törlés").clicked() {
+                app.project.content.entities.remove(i);
+                let count = app.project.content.entities.len();
+                app.entity.select_entity((count > 0).then(|| i.min(count - 1)));
+            }
+        }
+    });
+    if let Some(i) = app.entity.current {
+        for problem in app.project.entity_problems(&app.project.content.entities[i]) {
+            ui.colored_label(egui::Color32::from_rgb(240, 120, 90), problem);
+        }
+    }
+    ui.separator();
+    let mut clicked = None;
+    egui::ScrollArea::vertical().id_salt("entities").show(ui, |ui| {
+        for (i, entry) in app.project.content.entities.iter().enumerate() {
+            let m = &entry.model;
+            let cubes: usize = m.parts.iter().map(|p| p.cubes.len()).sum();
+            let label = format!("{}   {} rész, {} kocka, {} anim", entry.name, m.parts.len(), cubes, m.animations.len());
+            if ui.selectable_label(app.entity.current == Some(i), label).clicked() {
+                clicked = Some(i);
+            }
+        }
+    });
+    if clicked.is_some() {
+        app.entity.select_entity(clicked);
+    }
+    if app.project.content.entities.is_empty() {
+        ui.weak("Még nincs entitás. Az entitások kockákból és lapokból állnak, a részek (csontok) animálhatók.");
     }
 }
 

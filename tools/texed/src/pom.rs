@@ -32,8 +32,8 @@ impl Tile<'_> {
 
     /// A texel indexe a térképekben, körbeérve.
     pub fn index(&self, cell: [i32; 2]) -> usize {
-        let s = self.maps.size as i32;
-        (cell[1].rem_euclid(s) * s + cell[0].rem_euclid(s)) as usize
+        let (w, h) = (self.maps.width as i32, self.maps.height as i32);
+        (cell[1].rem_euclid(h) * w + cell[0].rem_euclid(w)) as usize
     }
 }
 
@@ -191,7 +191,7 @@ mod tests {
 
     /// 16x16, a közepén egy 8x8-as, 2 szint mély gödör.
     fn pit() -> Maps {
-        let mut tex = Texture::with_background(16, [200, 200, 200, 255]);
+        let mut tex = Texture::with_background([16, 16], [200, 200, 200, 255]);
         let mut pit = Shape::rect("pit", Rect::from_min_max(pos2(4.0, 4.0), pos2(12.0, 12.0)));
         pit.depth = Some(2);
         tex.shapes.push(pit);

@@ -7,7 +7,11 @@
 //!
 //! ```ignore
 //! fn draw(gfx: Res<Graphics>, mut shadows: ResMut<ShadowRenderer>, chunks: Res<ChunkRenderer>) {
-//!     shadows.render(&gfx, sun_dir, camera_pos, chunks.revision(), |gfx, pass| chunks.draw_shadow(gfx, pass));
+//!     let revision = ShadowRevision { world: chunks.revision(), dynamic: entities.revision() };
+//!     shadows.render(&gfx, sun_dir, camera_pos, revision, |gfx, pass| {
+//!         chunks.draw_shadow(gfx, pass);
+//!         entities.draw_shadow(gfx, pass); // csak a `pass.dynamic` kaszkádokba rajzol
+//!     });
 //!     chunks.draw(&gfx, &ChunkView { shadow: shadows.map(), .. });
 //! }
 //! ```
@@ -16,6 +20,10 @@
 //! fordult, a kamera átlépett a kaszkád egy rácsvonalán (a terület negyede), vagy a vetők
 //! `revision`-je változott. A középpont a térkép texeleihez igazodik, így a kamera mozgásától nem
 //! remeg az árnyék.
+//!
+//! **Mozgó vetők** (entitások): a `ShadowRevision::dynamic` minden frame-ben változhat, ezért csak az
+//! első `ShadowDesc::dynamic_cascades` kaszkádot rajzoltatja újra; ezekben a `ShadowPass::dynamic` igaz,
+//! a mozgó vetők csak ide rajzolnak (a távoli kaszkádokban nincs árnyékuk, de nem is ragad be régi).
 
 use super::internal::{Clear, Cull, DepthState, Filter, Format, Graphics, RenderTarget, RenderTargetDesc, State, Texture, Wrap};
 use bevy_ecs::prelude::*;
@@ -34,11 +42,13 @@ pub struct ShadowDesc {
     pub reach: f32,
     /// Ennyi fordulás (fok) alatt nem rajzol újra.
     pub min_angle: f32,
+    /// Az első ennyi kaszkád követi a mozgó vetőket (`ShadowRevision::dynamic`).
+    pub dynamic_cascades: usize,
 }
 
 impl Default for ShadowDesc {
     fn default() -> Self {
-        Self { size: 2048, radii: [24.0, 96.0, 384.0], reach: 128.0, min_angle: 0.1 }
+        Self { size: 2048, radii: [24.0, 96.0, 384.0], reach: 128.0, min_angle: 0.1, dynamic_cascades: 1 }
     }
 }
 
@@ -68,6 +78,22 @@ pub struct ShadowPass {
     /// A terület közepe és sugara (blokk), a távoli vetők kihagyásához.
     pub center: Vec3,
     pub radius: f32,
+    /// A mozgó vetők (entitások) is rajzoljanak-e ide.
+    pub dynamic: bool,
+}
+
+/// A vetők állapota: ha változik, újra kell rajzolni. `world`: az álló vetők (chunkok), minden kaszkádot
+/// érint; `dynamic`: a mozgó vetők (entitások), csak a `ShadowDesc::dynamic_cascades` kaszkádokat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ShadowRevision {
+    pub world: u64,
+    pub dynamic: u64,
+}
+
+impl From<u64> for ShadowRevision {
+    fn from(world: u64) -> Self {
+        Self { world, dynamic: 0 }
+    }
 }
 
 impl ShadowPass {
@@ -83,8 +109,10 @@ struct Slot {
     target: RenderTarget,
     radius: f32,
     view_proj: Mat4,
+    /// Követi-e a mozgó vetőket.
+    dynamic: bool,
     /// Az utolsó rajzolás: fényirány, a rácsra igazított középpont (a fény terében), a vetők revíziója.
-    last: Option<(Vec3, Vec3, u64)>,
+    last: Option<(Vec3, Vec3, ShadowRevision)>,
 }
 
 #[derive(Resource)]
@@ -101,7 +129,8 @@ impl ShadowRenderer {
         let slots = desc
             .radii
             .iter()
-            .map(|&radius| Slot {
+            .enumerate()
+            .map(|(i, &radius)| Slot {
                 target: gfx.render_target(RenderTargetDesc {
                     size: UVec2::splat(desc.size),
                     format: Format::R32Float,
@@ -111,6 +140,7 @@ impl ShadowRenderer {
                 }),
                 radius,
                 view_proj: Mat4::IDENTITY,
+                dynamic: i < desc.dynamic_cascades,
                 last: None,
             })
             .collect();
@@ -130,14 +160,14 @@ impl ShadowRenderer {
     }
 
     /// A kaszkádok frissítése, ha kell (lásd a modul leírását). `to_light`: a fény felé mutató irány,
-    /// `focus`: a terület közepe (általában a kamera), `revision`: a vetők állapota (ha változik, újra
-    /// kell rajzolni). Igaz, ha rajzolt. Ha a fény a horizont alatt van, nincs árnyék.
+    /// `focus`: a terület közepe (általában a kamera), `revision`: a vetők állapota (`ShadowRevision`, vagy
+    /// csak a világé `u64`-ként). Igaz, ha rajzolt. Ha a fény a horizont alatt van, nincs árnyék.
     pub fn render(
         &mut self,
         gfx: &Graphics,
         to_light: Vec3,
         focus: Vec3,
-        revision: u64,
+        revision: impl Into<ShadowRevision>,
         mut draw: impl FnMut(&Graphics, &ShadowPass),
     ) -> bool {
         let dir = to_light.normalize_or_zero();
@@ -146,6 +176,7 @@ impl ShadowRenderer {
             self.invalidate();
             return false;
         }
+        let revision = revision.into();
         let previous = gfx.current_state();
         let mut drew = false;
         for slot in &mut self.slots {
@@ -183,7 +214,7 @@ fn render_slot(
     desc: &ShadowDesc,
     dir: Vec3,
     focus: Vec3,
-    revision: u64,
+    revision: ShadowRevision,
     draw: &mut impl FnMut(&Graphics, &ShadowPass),
 ) -> bool {
     let rotation = light_rotation(dir);
@@ -193,14 +224,15 @@ fn render_slot(
     let snapped = (rotation.transform_point3(focus) / grid).round() * grid;
     if let Some((last_dir, last_center, last_revision)) = slot.last {
         let turned = last_dir.dot(dir).clamp(-1.0, 1.0).acos().to_degrees();
-        if turned < desc.min_angle && last_center == snapped && last_revision == revision {
+        let changed = last_revision.world != revision.world || (slot.dynamic && last_revision.dynamic != revision.dynamic);
+        if turned < desc.min_angle && last_center == snapped && !changed {
             return false;
         }
     }
 
     let center = rotation.inverse().transform_point3(snapped);
     let view_proj = light_view_proj(dir, center, slot.radius, depth_of(slot.radius, desc.reach));
-    let pass = ShadowPass { view_proj, center, radius: slot.radius };
+    let pass = ShadowPass { view_proj, center, radius: slot.radius, dynamic: slot.dynamic };
     gfx.render_to(&slot.target, |gfx| {
         gfx.clear(Clear { color: Some(vec4(1.0, 0.0, 0.0, 0.0)), depth: Some(1.0) });
         gfx.state(State { depth: Some(DepthState::default()), cull: Cull::None, ..Default::default() });
@@ -254,7 +286,7 @@ mod tests {
         assert!(c.truncate().length() < 1e-4 && (c.z - 0.5).abs() < 1e-4, "{c}");
         let above = m.project_point3(center + dir * 10.0);
         assert!(above.z < c.z && above.truncate().length() < 1e-4, "ugyanazon a fénysugáron");
-        let pass = ShadowPass { view_proj: m, center, radius: 32.0 };
+        let pass = ShadowPass { view_proj: m, center, radius: 32.0, dynamic: false };
         assert!(pass.sees(center + Vec3::X * 20.0, 1.0));
         assert!(!pass.sees(center + Vec3::new(-dir.z, 0.0, dir.x).normalize() * 60.0, 1.0));
     }

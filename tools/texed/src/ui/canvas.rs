@@ -87,12 +87,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         painter.text(rect.center(), egui::Align2::CENTER_CENTER, "Nincs textúra: hozz létre egyet balra.", egui::FontId::proportional(16.0), Color32::GRAY);
         return;
     };
-    let size = app.project.content.textures[index].tex.size as f32;
+    let size = {
+        let s = app.project.content.textures[index].tex.size;
+        vec2(s[0] as f32, s[1] as f32)
+    };
 
     let canvas = &mut app.canvas;
     if canvas.fit {
-        canvas.zoom = (rect.size().min_elem() * 0.85 / size).max(1.0);
-        canvas.offset = (rect.size() - Vec2::splat(size * canvas.zoom)) / 2.0;
+        canvas.zoom = (rect.size() * 0.85 / size).min_elem().max(1.0);
+        canvas.offset = (rect.size() - size * canvas.zoom) / 2.0;
         canvas.fit = false;
     }
     if let Some(hover) = response.hover_pos() {
@@ -108,7 +111,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let x = Xform { origin: rect.min + canvas.offset, zoom: canvas.zoom };
 
     let texture = cached_texture(app, ui.ctx(), index);
-    let doc_rect = Rect::from_min_size(x.origin, Vec2::splat(size * x.zoom));
+    let doc_rect = Rect::from_min_size(x.origin, size * x.zoom);
     let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
     let painter = painter.with_clip_rect(rect);
     checker(&painter, doc_rect);
@@ -124,7 +127,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     painter.image(texture.id(), doc_rect, uv, Color32::WHITE);
     if app.canvas.grid && x.zoom >= 6.0 {
-        grid(&painter, doc_rect, size as u32, x.zoom);
+        grid(&painter, doc_rect, x.zoom);
     }
     painter.rect_stroke(doc_rect, 0.0, Stroke::new(1.0, Color32::from_gray(140)), egui::StrokeKind::Outside);
 
@@ -147,7 +150,7 @@ fn cached_texture(app: &mut App, ctx: &egui::Context, index: usize) -> TextureHa
     }
     let scale = if app.canvas.smooth { SMOOTH_SCALE } else { 1 };
     let maps = rasterize(&app.project.content.textures[index].tex, scale);
-    let image = ColorImage::from_rgba_unmultiplied([maps.size as usize; 2], &view_pixels(&maps, app.canvas.mode));
+    let image = ColorImage::from_rgba_unmultiplied([maps.width as usize, maps.height as usize], &view_pixels(&maps, app.canvas.mode));
     let texture = ctx.load_texture("canvas", image, TextureOptions::NEAREST);
     app.canvas.cache = Some((key, texture.clone()));
     texture
@@ -181,22 +184,26 @@ fn view_pixels(maps: &Maps, mode: ViewMode) -> Vec<u8> {
 
 fn checker(painter: &egui::Painter, rect: Rect) {
     painter.rect_filled(rect, 0.0, Color32::from_gray(60));
-    let cell = (rect.width() / 8.0).max(4.0);
-    for j in 0..8 {
-        for i in (j % 2..8).step_by(2) {
-            let r = Rect::from_min_size(rect.min + vec2(i as f32, j as f32) * cell, Vec2::splat(cell));
+    let cell = (rect.width().min(rect.height()) / 8.0).max(4.0);
+    let (cols, rows) = ((rect.width() / cell).ceil() as usize, (rect.height() / cell).ceil() as usize);
+    for j in 0..rows {
+        for i in (j % 2..cols).step_by(2) {
+            let r = Rect::from_min_size(rect.min + vec2(i as f32, j as f32) * cell, Vec2::splat(cell)).intersect(rect);
             painter.rect_filled(r, 0.0, Color32::from_gray(75));
         }
     }
 }
 
-fn grid(painter: &egui::Painter, rect: Rect, cells: u32, zoom: f32) {
+fn grid(painter: &egui::Painter, rect: Rect, zoom: f32) {
     let color = Color32::from_white_alpha(if zoom >= 12.0 { 28 } else { 16 });
-    for i in 1..cells {
+    let stroke = |i: u32| Stroke::new(1.0, if i % 8 == 0 { Color32::from_white_alpha(45) } else { color });
+    let (cols, rows) = ((rect.width() / zoom).round() as u32, (rect.height() / zoom).round() as u32);
+    for i in 1..cols {
         let o = i as f32 * zoom;
-        let strong = i % 8 == 0;
-        let stroke = Stroke::new(1.0, if strong { Color32::from_white_alpha(45) } else { color });
-        painter.line_segment([pos2(rect.left() + o, rect.top()), pos2(rect.left() + o, rect.bottom())], stroke);
-        painter.line_segment([pos2(rect.left(), rect.top() + o), pos2(rect.right(), rect.top() + o)], stroke);
+        painter.line_segment([pos2(rect.left() + o, rect.top()), pos2(rect.left() + o, rect.bottom())], stroke(i));
+    }
+    for i in 1..rows {
+        let o = i as f32 * zoom;
+        painter.line_segment([pos2(rect.left(), rect.top() + o), pos2(rect.right(), rect.top() + o)], stroke(i));
     }
 }

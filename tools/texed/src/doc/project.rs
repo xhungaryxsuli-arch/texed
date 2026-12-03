@@ -1,15 +1,19 @@
 //! A projekt a lemezen: `<assets>/textures/src/*.vtex` (vektoros források), `<assets>/blocks.txt`
-//! (blokkok), és az export: `<assets>/textures/blocks.png` + `blocks_mat.png` (atlaszok).
-//! A `blocks.txt`-t a szerkesztő írja újra minden exportnál.
+//! (blokkok), `<assets>/entities/*.ent` (entitás-modellek, animációk), és az export:
+//! - `textures/blocks.png` + `blocks_mat.png`: a blokkok atlaszai (a `blocks.txt`-t újraírja),
+//! - `textures/entities.png` + `entities_mat.png` és `entities/tiles.txt`: az entitásoké.
 
 use super::raster::{Maps, rasterize};
 use super::{Texture, pack};
-use f::engine::{BlockDef, BlockFile, Pom, TileDef, TileMaterial, TileRect};
+use f::engine::{BlockDef, BlockFile, ENTITY_DIR, ENTITY_EXTENSION, ENTITY_TILES, EntityModel, Pom, TileDef, TileMaterial, TileRect};
 use std::path::{Path, PathBuf};
 
 pub const ATLAS: &str = "blocks";
 pub const MATERIAL: &str = "blocks_mat";
+pub const ENTITY_ATLAS: &str = "entities";
+pub const ENTITY_MATERIAL: &str = "entities_mat";
 const HEADER: &str = "A texed generálja (cargo run -p texed); a kézi módosítás a következő exportnál elveszik.\nFormátum: src/engine/blocks/mod.rs";
+const ENTITY_HEADER: &str = "A texed generálja (cargo run -p texed): az entitás-textúrák helye az atlaszban.\nFormátum: src/engine/blocks/mod.rs (csak a tiles: szekció)";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
@@ -24,12 +28,20 @@ pub struct Block {
     pub sides: [String; 6],
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entity {
+    pub name: String,
+    pub model: EntityModel,
+}
+
 /// Ami szerkeszthető (és visszavonható).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Content {
     /// Név szerint rendezve.
     pub textures: Vec<Entry>,
     pub blocks: Vec<Block>,
+    /// Név szerint rendezve.
+    pub entities: Vec<Entity>,
 }
 
 pub struct Project {
@@ -37,8 +49,19 @@ pub struct Project {
     pub content: Content,
     /// A játék `blocks!` enumjának nevei (a forráskódból), ha megtalálható.
     pub enum_names: Vec<String>,
-    /// A legutóbb a lemezen lévő textúrák neve (a törölt fájlokhoz).
+    /// A legutóbb a lemezen lévő textúrák és entitások neve (a törölt fájlokhoz).
     saved_names: Vec<String>,
+    saved_entities: Vec<String>,
+}
+
+/// Egy mappa `.ext` fájljai név szerint rendezve, a fájlnévvel (kiterjesztés nélkül).
+fn files_in(dir: &Path, ext: &str) -> Vec<(String, PathBuf)> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect())
+        .unwrap_or_default();
+    files.retain(|p| p.extension().is_some_and(|e| e == ext));
+    files.sort();
+    files.into_iter().map(|p| (p.file_stem().unwrap().to_string_lossy().into_owned(), p)).collect()
 }
 
 impl Project {
@@ -46,14 +69,8 @@ impl Project {
     pub fn load(assets: &Path, code: &Path) -> (Self, Vec<String>) {
         let mut warnings = Vec::new();
         let mut textures = Vec::new();
-        let src = assets.join("textures/src");
-        let mut files: Vec<PathBuf> = std::fs::read_dir(&src)
-            .map(|dir| dir.filter_map(|e| e.ok().map(|e| e.path())).collect())
-            .unwrap_or_default();
-        files.sort();
-        for path in files.iter().filter(|p| p.extension().is_some_and(|e| e == "vtex")) {
-            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
-            match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|t| Texture::from_ron(&t)) {
+        for (name, path) in files_in(&assets.join("textures/src"), "vtex") {
+            match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| Texture::from_ron(&t)) {
                 Ok(tex) => textures.push(Entry { name, tex }),
                 Err(e) => warnings.push(format!("{}: {e}", path.display())),
             }
@@ -69,18 +86,32 @@ impl Project {
             }
         }
 
+        let mut entities = Vec::new();
+        for (name, path) in files_in(&assets.join(ENTITY_DIR), ENTITY_EXTENSION) {
+            match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| EntityModel::from_ron(&t)) {
+                Ok(model) => entities.push(Entity { name, model }),
+                Err(e) => warnings.push(format!("{}: {e}", path.display())),
+            }
+        }
+
         let saved_names = textures.iter().map(|e| e.name.clone()).collect();
+        let saved_entities = entities.iter().map(|e| e.name.clone()).collect();
         let project = Self {
             assets: assets.to_owned(),
-            content: Content { textures, blocks },
+            content: Content { textures, blocks, entities },
             enum_names: scan_block_enum(code),
             saved_names,
+            saved_entities,
         };
         (project, warnings)
     }
 
     pub fn texture_index(&self, name: &str) -> Option<usize> {
         self.content.textures.iter().position(|e| e.name == name)
+    }
+
+    pub fn entity_index(&self, name: &str) -> Option<usize> {
+        self.content.entities.iter().position(|e| e.name == name)
     }
 
     /// Új textúra; a név egyedivé tétele után a rendezett helyére kerül. Visszaadja az indexét.
@@ -91,7 +122,30 @@ impl Project {
         self.texture_index(&name).unwrap()
     }
 
-    /// Átnevezés, a blokkok hivatkozásaival együtt. Visszaadja az új indexet.
+    /// Új entitás egyedi névvel, a rendezett helyére. Visszaadja az indexét.
+    pub fn add_entity(&mut self, name: &str, model: EntityModel) -> usize {
+        let base = sanitize(name);
+        let base = if base.is_empty() { "entitas".to_string() } else { base };
+        let name = (1..).map(|i| if i == 1 { base.clone() } else { format!("{base}_{i}") }).find(|n| self.entity_index(n).is_none()).unwrap();
+        self.content.entities.push(Entity { name: name.clone(), model });
+        self.content.entities.sort_by(|a, b| a.name.cmp(&b.name));
+        self.entity_index(&name).unwrap()
+    }
+
+    pub fn rename_entity(&mut self, index: usize, new_name: &str) -> Result<usize, String> {
+        let new_name = sanitize(new_name);
+        if new_name.is_empty() {
+            return Err("üres név".into());
+        }
+        if self.entity_index(&new_name).is_some() {
+            return Err(format!("már van `{new_name}` entitás"));
+        }
+        self.content.entities[index].name = new_name.clone();
+        self.content.entities.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(self.entity_index(&new_name).unwrap())
+    }
+
+    /// Átnevezés, a blokkok és az entitások hivatkozásaival együtt. Visszaadja az új indexet.
     pub fn rename_texture(&mut self, index: usize, new_name: &str) -> Result<usize, String> {
         let new_name = sanitize(new_name);
         if new_name.is_empty() {
@@ -106,8 +160,29 @@ impl Project {
                 *side = new_name.clone();
             }
         }
+        for face in self.all_faces_mut() {
+            if face.texture == old {
+                face.texture = new_name.clone();
+            }
+        }
         self.content.textures.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(self.texture_index(&new_name).unwrap())
+    }
+
+    fn all_faces_mut(&mut self) -> impl Iterator<Item = &mut f::engine::FaceTex> {
+        self.content
+            .entities
+            .iter_mut()
+            .flat_map(|e| e.model.parts.iter_mut())
+            .flat_map(|p| p.cubes.iter_mut())
+            .flat_map(|c| c.faces.iter_mut().flatten())
+    }
+
+    /// Használja-e blokk vagy entitás a textúrát.
+    pub fn texture_users(&self, name: &str) -> Vec<String> {
+        let mut out: Vec<String> = self.content.blocks.iter().filter(|b| b.sides.iter().any(|s| s == name)).map(|b| b.name.clone()).collect();
+        out.extend(self.content.entities.iter().filter(|e| e.model.textures().iter().any(|t| t == name)).map(|e| e.name.clone()));
+        out
     }
 
     pub fn unique_name(&self, base: &str) -> String {
@@ -120,8 +195,14 @@ impl Project {
     pub fn problems(&self) -> Vec<String> {
         let mut out = Vec::new();
         for b in &self.content.blocks {
-            for side in b.sides.iter().filter(|s| self.texture_index(s).is_none()) {
-                out.push(format!("`{}`: nincs `{side}` textúra", b.name));
+            for side in &b.sides {
+                match self.texture_index(side) {
+                    None => out.push(format!("`{}`: nincs `{side}` textúra", b.name)),
+                    Some(i) if !self.content.textures[i].tex.is_square() => {
+                        out.push(format!("`{}`: a `{side}` textúra nem négyzetes (blokkhoz az kell)", b.name))
+                    }
+                    Some(_) => {}
+                }
             }
             if !self.enum_names.is_empty() && !self.enum_names.contains(&b.name) {
                 out.push(format!("`{}` nincs a játék `blocks!` enumjában", b.name));
@@ -135,6 +216,20 @@ impl Project {
         out
     }
 
+    /// Az entitások hibái (ismeretlen textúra, rossz hierarchia).
+    pub fn entity_problems(&self, entity: &Entity) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Err(e) = entity.model.validate() {
+            out.push(e);
+        }
+        for t in entity.model.textures() {
+            if self.texture_index(&t).is_none() {
+                out.push(format!("nincs `{t}` textúra"));
+            }
+        }
+        out
+    }
+
     /// Források mentése és export a játéknak. Visszaadja, mit írt.
     pub fn save(&mut self) -> Result<String, String> {
         let src = self.assets.join("textures/src");
@@ -142,35 +237,67 @@ impl Project {
         for e in &self.content.textures {
             write(&src.join(format!("{}.vtex", e.name)), e.tex.to_ron().as_bytes())?;
         }
-        for old in &self.saved_names {
-            if self.texture_index(old).is_none() {
-                let path = src.join(format!("{old}.vtex"));
-                std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            }
-        }
+        remove_stale(&src, "vtex", &self.saved_names, |n| self.texture_index(n).is_some())?;
         self.saved_names = self.content.textures.iter().map(|e| e.name.clone()).collect();
+
+        let dir = self.assets.join(ENTITY_DIR);
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        for e in &self.content.entities {
+            let mut model = e.model.clone();
+            for clip in &mut model.animations {
+                clip.sort();
+            }
+            write(&dir.join(format!("{}.{ENTITY_EXTENSION}", e.name)), model.to_ron().as_bytes())?;
+        }
+        remove_stale(&dir, ENTITY_EXTENSION, &self.saved_entities, |n| self.entity_index(n).is_some())?;
+        self.saved_entities = self.content.entities.iter().map(|e| e.name.clone()).collect();
         self.export()
     }
 
-    /// Atlaszok és `blocks.txt` a játéknak.
+    /// Atlaszok, `blocks.txt` és `entities/tiles.txt` a játéknak.
     fn export(&self) -> Result<String, String> {
-        let problems: Vec<String> = self.problems().into_iter().filter(|p| p.contains("nincs `")).collect();
-        if !problems.is_empty() {
-            return Err(format!("az export nem ment át:\n{}", problems.join("\n")));
+        let problems: Vec<String> = self.problems().into_iter().filter(|p| p.contains("nincs `") || p.contains("négyzetes")).collect();
+        let entity_problems: Vec<String> = self
+            .content
+            .entities
+            .iter()
+            .flat_map(|e| self.entity_problems(e).into_iter().map(move |p| format!("`{}`: {p}", e.name)))
+            .collect();
+        if !problems.is_empty() || !entity_problems.is_empty() {
+            return Err(format!("az export nem ment át:\n{}", [problems, entity_problems].concat().join("\n")));
         }
         let baked = bake(&self.content);
         let textures = self.assets.join("textures");
         write_png(&textures.join(format!("{ATLAS}.png")), baked.size, &baked.color)?;
         write_png(&textures.join(format!("{MATERIAL}.png")), baked.size, &baked.material)?;
         write(&self.assets.join("blocks.txt"), baked.file.write(HEADER).as_bytes())?;
+
+        let entities = bake_entities(&self.content);
+        write_png(&textures.join(format!("{ENTITY_ATLAS}.png")), entities.size, &entities.color)?;
+        write_png(&textures.join(format!("{ENTITY_MATERIAL}.png")), entities.size, &entities.material)?;
+        write(&self.assets.join(ENTITY_TILES), entities.file.write(ENTITY_HEADER).as_bytes())?;
         Ok(format!(
-            "mentve: {} textúra, {} blokk, atlasz {}x{}",
+            "mentve: {} textúra, {} blokk, {} entitás · atlasz {}x{}, entitás-atlasz {}x{}",
             self.content.textures.len(),
             self.content.blocks.len(),
+            self.content.entities.len(),
             baked.size[0],
-            baked.size[1]
+            baked.size[1],
+            entities.size[0],
+            entities.size[1],
         ))
     }
+}
+
+/// A korábban mentett, azóta törölt nevek fájljainak törlése.
+fn remove_stale(dir: &Path, ext: &str, saved: &[String], exists: impl Fn(&str) -> bool) -> Result<(), String> {
+    for old in saved.iter().filter(|n| !exists(n)) {
+        let path = dir.join(format!("{old}.{ext}"));
+        if path.exists() {
+            std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+    }
+    Ok(())
 }
 
 /// A kész export memóriában.
@@ -181,32 +308,54 @@ pub struct Baked {
     pub file: BlockFile,
 }
 
+/// A blokkok atlasza: minden textúra, amit blokk használ, vagy amit semmi (hogy a még be nem
+/// osztott csempék is a helyükön legyenek); a csak entitásokon használtak nem.
 pub fn bake(content: &Content) -> Baked {
-    let maps: Vec<Maps> = content.textures.iter().map(|e| rasterize(&e.tex, 1)).collect();
-    let packing = pack::pack(&maps.iter().map(|m| [m.size, m.size]).collect::<Vec<_>>());
+    let entity_only = |name: &str| {
+        !content.blocks.iter().any(|b| b.sides.iter().any(|s| s == name))
+            && content.entities.iter().any(|e| e.model.textures().iter().any(|t| t == name))
+    };
+    let entries: Vec<&Entry> = content.textures.iter().filter(|e| !entity_only(&e.name)).collect();
+    let (size, color, material, tiles) = bake_atlas(&entries);
+    let blocks = content.blocks.iter().map(|b| BlockDef { name: b.name.clone(), sides: b.sides.clone(), line: 0 }).collect();
+    let file = BlockFile { atlas: ATLAS.into(), material: Some(MATERIAL.into()), tiles, blocks };
+    Baked { size, color, material, file }
+}
+
+/// Az entitások atlasza: az entitások által használt textúrák.
+pub fn bake_entities(content: &Content) -> Baked {
+    let used: Vec<String> = content.entities.iter().flat_map(|e| e.model.textures()).collect();
+    let entries: Vec<&Entry> = content.textures.iter().filter(|e| used.contains(&e.name)).collect();
+    let (size, color, material, tiles) = bake_atlas(&entries);
+    let file = BlockFile { atlas: ENTITY_ATLAS.into(), material: Some(ENTITY_MATERIAL.into()), tiles, blocks: Vec::new() };
+    Baked { size, color, material, file }
+}
+
+/// Textúrák egy atlaszba: méret, szín, anyag, csempék.
+fn bake_atlas(entries: &[&Entry]) -> ([u32; 2], Vec<u8>, Vec<u8>, Vec<TileDef>) {
+    let maps: Vec<Maps> = entries.iter().map(|e| rasterize(&e.tex, 1)).collect();
+    let packing = pack::pack(&maps.iter().map(|m| [m.width, m.height]).collect::<Vec<_>>());
     let [w, h] = packing.size;
     let mut color = vec![0u8; (w * h * 4) as usize];
     let mut material: Vec<u8> = [128, 128, 0, 0].repeat((w * h) as usize);
     let mut tiles = Vec::new();
 
-    for ((entry, m), [x0, y0]) in content.textures.iter().zip(&maps).zip(&packing.positions) {
+    for ((entry, m), [x0, y0]) in entries.iter().zip(&maps).zip(&packing.positions) {
         let (src_color, src_material) = (m.color_rgba(), m.material_rgba());
-        for row in 0..m.size {
-            let src = (row * m.size * 4) as usize..((row + 1) * m.size * 4) as usize;
-            let dst = (((y0 + row) * w + x0) * 4) as usize;
-            color[dst..dst + src.len()].copy_from_slice(&src_color[src.clone()]);
-            material[dst..dst + src.len()].copy_from_slice(&src_material[src]);
+        let row_bytes = (m.width * 4) as usize;
+        for row in 0..m.height as usize {
+            let src = row * row_bytes..(row + 1) * row_bytes;
+            let dst = (((y0 + row as u32) * w + x0) * 4) as usize;
+            color[dst..dst + row_bytes].copy_from_slice(&src_color[src.clone()]);
+            material[dst..dst + row_bytes].copy_from_slice(&src_material[src]);
         }
         let levels = m.levels();
-        let rect = TileRect { min: [*x0, *y0].into(), max: [x0 + m.size - 1, y0 + m.size - 1].into() };
+        let rect = TileRect { min: [*x0, *y0].into(), max: [x0 + m.width - 1, y0 + m.height - 1].into() };
         let pom = (levels > 0).then_some(Pom { levels, depth: entry.tex.depth });
         let material = TileMaterial { normal: m.has_normals(), pom, emissive: m.has_emissive() };
         tiles.push(TileDef { name: entry.name.clone(), rect, material, line: 0 });
     }
-
-    let blocks = content.blocks.iter().map(|b| BlockDef { name: b.name.clone(), sides: b.sides.clone(), line: 0 }).collect();
-    let file = BlockFile { atlas: ATLAS.into(), material: Some(MATERIAL.into()), tiles, blocks };
-    Baked { size: packing.size, color, material, file }
+    (packing.size, color, material, tiles)
 }
 
 /// A `blocks!` makró enumjának változatai a forráskódban (`.rs` fájlok, rekurzívan).
@@ -249,6 +398,9 @@ pub fn sanitize(name: &str) -> String {
 }
 
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
     std::fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -259,6 +411,7 @@ fn write_png(path: &Path, [w, h]: [u32; 2], rgba: &[u8]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use f::engine::{Cube, Part};
 
     #[test]
     fn finds_enum_in_blocks_macro() {
@@ -268,15 +421,16 @@ mod tests {
 
     #[test]
     fn bake_writes_tiles_and_materials() {
-        let mut flat = Texture::with_background(32, [1, 2, 3, 255]);
+        let mut flat = Texture::with_background([32, 32], [1, 2, 3, 255]);
         flat.shapes[0].depth = None;
-        let mut deep = Texture::with_background(64, [9, 9, 9, 255]);
+        let mut deep = Texture::with_background([64, 64], [9, 9, 9, 255]);
         let mut pit = super::super::shape::Shape::rect("pit", egui::Rect::from_min_max(egui::pos2(8.0, 8.0), egui::pos2(16.0, 16.0)));
         pit.depth = Some(2);
         deep.shapes.push(pit);
         let content = Content {
             textures: vec![Entry { name: "deep".into(), tex: deep }, Entry { name: "flat".into(), tex: flat }],
             blocks: vec![Block { name: "Stone".into(), sides: std::array::from_fn(|i| if i == 0 { "deep" } else { "flat" }.into()) }],
+            entities: Vec::new(),
         };
         let baked = bake(&content);
         assert_eq!(baked.file.tiles[0].material.pom, Some(Pom { levels: 2, depth: 2.0 }));
@@ -289,5 +443,25 @@ mod tests {
         let r = baked.file.tiles[1].rect;
         let i = ((r.min.y * baked.size[0] + r.min.x) * 4) as usize;
         assert_eq!(&baked.color[i..i + 4], &[1, 2, 3, 255]);
+    }
+
+    #[test]
+    fn entity_textures_get_their_own_atlas() {
+        let mut part = Part::new("test", None, [0.0; 3]);
+        part.cubes.push(Cube::new([0.0; 3], [8.0, 4.0, 2.0], "bor"));
+        let content = Content {
+            textures: vec![
+                Entry { name: "bor".into(), tex: Texture::with_background([8, 4], [5, 6, 7, 255]) },
+                Entry { name: "ko".into(), tex: Texture::with_background([16, 16], [1, 1, 1, 255]) },
+            ],
+            blocks: Vec::new(),
+            entities: vec![Entity { name: "malac".into(), model: EntityModel { parts: vec![part], animations: Vec::new() } }],
+        };
+        let entities = bake_entities(&content);
+        assert_eq!(entities.file.tiles.len(), 1);
+        assert_eq!(entities.file.tiles[0].rect.size(), bevy_math::UVec2::new(8, 4), "nem négyzetes csempe");
+        let parsed = BlockFile::parse(&entities.file.write(ENTITY_HEADER)).unwrap();
+        assert_eq!(parsed.tiles[0].name, "bor");
+        assert_eq!(bake(&content).file.tiles.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["ko"], "a blokk-atlaszban nincs");
     }
 }

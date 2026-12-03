@@ -7,7 +7,8 @@ description = "Vektoros blokk-textúra szerkesztő (szín, normal, POM mélység
 [dependencies]
 f = { path = "../.." }
 eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts"] }
-egui = { version = "0.38", default-features = false, features = ["serde"] }
+egui = { version = "0.38", default-features = false, features = ["serde", "monochrome_emoji_fonts"] }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
+bevy_math = { version = "0.20.1", default-features = false, features = ["std"] }
 ron = "0.12"
 serde = { version = "1", features = ["derive"] }

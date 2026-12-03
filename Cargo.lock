@@ -1115,6 +1115,8 @@ dependencies = [
  "gpu-allocator",
  "image",
  "naga",
+ "ron",
+ "serde",
  "smol_str 0.3.7",
 ]
 
@@ -3068,6 +3070,7 @@ checksum = "c1bbb9f3c5c463a01705937a24fdabc5047929ac764b2d5b9cf681c1f5041ed5"
 name = "texed"
 version = "0.1.0"
 dependencies = [
+ "bevy_math",
  "eframe",
  "egui",
  "f",

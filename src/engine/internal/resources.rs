@@ -157,6 +157,27 @@ impl Buffer {
         })))
     }
 
+    /// CPU-ról közvetlenül írt buffer (host-visible memória): nincs staging és nincs várakozás a
+    /// GPU-ra, ezért frame-enként változó adathoz való (pl. animált csontok). Minden frame-ben újat
+    /// kérj; a régi a GPU-munka végén szabadul.
+    pub(super) fn create_dynamic<T: Pod>(dev: &Arc<Device>, data: &[T], desc: BufferDesc) -> Result<Self> {
+        let bytes: &[u8] = bytemuck::cast_slice(data);
+        let size = bytes.len().max(4) as u64;
+        let (buffer, mut allocation) = dev.create_buffer(size, desc.usage.vk(), MemoryLocation::CpuToGpu, "dynamic buffer")?;
+        allocation.mapped_slice_mut().ok_or("a dinamikus buffer nem mappelhető")?[..bytes.len()].copy_from_slice(bytes);
+        Ok(Self(Arc::new(BufferInner {
+            dev: dev.clone(),
+            buffer,
+            allocation: Some(allocation),
+            size,
+            layout: desc.vertex_layout,
+            index_type: match desc.index_type {
+                IndexType::U16 => vk::IndexType::UINT16,
+                IndexType::U32 => vk::IndexType::UINT32,
+            },
+        })))
+    }
+
     /// A buffer mérete bájtban.
     pub fn size(&self) -> u64 {
         self.0.size

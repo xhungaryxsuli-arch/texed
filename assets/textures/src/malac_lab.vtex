@@ -1,0 +1,26 @@
+(
+    size: (4, 6),
+    depth: 1.0,
+    shapes: [
+        (
+            name: "alap",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 0.0)), (pos: (x: 4.0, y: 0.0)), (pos: (x: 4.0, y: 6.0)), (pos: (x: 0.0, y: 6.0))],
+            ],
+            color: Some((236, 160, 168, 255)),
+            depth: Some(0),
+            normal: Auto,
+        ),
+        (
+            name: "pata",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 5.0)), (pos: (x: 4.0, y: 5.0)), (pos: (x: 4.0, y: 6.0)), (pos: (x: 0.0, y: 6.0))],
+            ],
+            color: Some((90, 60, 60, 255)),
+            depth: None,
+            normal: Auto,
+        ),
+    ],
+)

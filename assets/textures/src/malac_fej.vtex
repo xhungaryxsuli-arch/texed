@@ -1,0 +1,26 @@
+(
+    size: 8,
+    depth: 1.0,
+    shapes: [
+        (
+            name: "alap",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 0.0)), (pos: (x: 8.0, y: 0.0)), (pos: (x: 8.0, y: 8.0)), (pos: (x: 0.0, y: 8.0))],
+            ],
+            color: Some((236, 160, 168, 255)),
+            depth: Some(0),
+            normal: Auto,
+        ),
+        (
+            name: "folt",
+            visible: true,
+            contours: [
+                [(pos: (x: 1.0, y: 1.0)), (pos: (x: 3.0, y: 1.0)), (pos: (x: 3.0, y: 2.0)), (pos: (x: 1.0, y: 2.0))],
+            ],
+            color: Some((214, 132, 142, 255)),
+            depth: None,
+            normal: Auto,
+        ),
+    ],
+)

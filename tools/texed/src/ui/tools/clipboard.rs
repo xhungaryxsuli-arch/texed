@@ -12,7 +12,7 @@ const PREFIX: &str = "texed-alakzat\n";
 #[derive(Serialize, Deserialize)]
 struct Clip {
     /// A forrás textúra mérete.
-    size: u32,
+    size: [u32; 2],
     shape: Shape,
 }
 
@@ -54,8 +54,9 @@ fn paste(app: &mut App, text: &str) {
     };
     let step = app.tools.step();
     let tex = &mut app.project.content.textures[index].tex;
-    if clip.size != tex.size && clip.size > 0 {
-        clip.shape.scale(Pos2::ZERO, Vec2::splat(tex.size as f32 / clip.size as f32));
+    if clip.size != tex.size && clip.size.iter().all(|&s| s > 0) {
+        let k = Vec2::new(tex.size[0] as f32 / clip.size[0] as f32, tex.size[1] as f32 / clip.size[1] as f32);
+        clip.shape.scale(Pos2::ZERO, k);
     }
     // Ha pontosan ott már van egy ugyanilyen (pl. ugyanabba a textúrába illesztünk), kicsit arrébb.
     while tex.shapes.iter().any(|s| s.contours == clip.shape.contours) {

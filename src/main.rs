@@ -1,7 +1,9 @@
 //! Chunk demó: dombos terep 16x3x16 chunkból.
 //! Nyilak, vagy bal/jobb egérgombbal húzás: nézelődés, WASD: mozgás, Space/Shift: fel/le, Ctrl: gyorsítás,
 //! F: blokk kiütése, G: blokk lerakása, [ / ]: idő vissza / előre, P: idő megállítása, - / +: lassabb /
-//! gyorsabb nap, Esc: kilépés.
+//! gyorsabb nap, N: a malacok bólintanak, Esc: kilépés.
+
+mod pigs;
 
 use bevy_app::{App, AppExit, Startup, Update};
 use bevy_ecs::prelude::*;
@@ -35,9 +37,12 @@ fn main() {
         .insert_resource(Assets::default())
         .insert_resource(Camera { pos: vec3(0.0, 40.0, 0.0), yaw: 0.6, pitch: -0.35 })
         .insert_resource(DayCycle::default())
-        .add_plugins((GraphicsPlugin, FrameLimiterPlugin, ChunksPlugin))
-        .add_systems(Startup, setup)
-        .add_systems(Update, (quit_on_escape, fly_camera, control_time, edit_blocks, report_loaded, draw).chain())
+        .add_plugins((GraphicsPlugin, FrameLimiterPlugin, ChunksPlugin, EntityPlugin))
+        .add_systems(Startup, (setup, pigs::spawn).chain())
+        .add_systems(
+            Update,
+            (quit_on_escape, fly_camera, control_time, edit_blocks, pigs::update, report_loaded, draw).chain(),
+        )
         .run();
 }
 
@@ -48,8 +53,7 @@ fn terrain(chunk: &mut Chunk) {
         for z in 0..CHUNK_SIZE {
             let wx = (origin.x + x as i32) as f32;
             let wz = (origin.z + z as i32) as f32;
-            let height = (12.0 + 9.0 * (wx * 0.045).sin() * (wz * 0.038).cos() + 4.0 * (wx * 0.11 + wz * 0.07).sin())
-                as i32;
+            let height = terrain_height(wx, wz);
             for y in 0..CHUNK_SIZE {
                 let wy = origin.y + y as i32;
                 let block = if wy > height {
@@ -67,6 +71,11 @@ fn terrain(chunk: &mut Chunk) {
     }
 }
 
+/// A domborzat magassága (a legfelső tömör blokk y-ja) egy oszlopban.
+fn terrain_height(wx: f32, wz: f32) -> i32 {
+    (12.0 + 9.0 * (wx * 0.045).sin() * (wz * 0.038).cos() + 4.0 * (wx * 0.11 + wz * 0.07).sin()) as i32
+}
+
 fn setup(mut commands: Commands, gfx: Res<Graphics>, assets: Res<Assets>, mut chunks: ResMut<Chunks>) {
     let table = assets.load_blocks::<Blocks>("blocks.txt").unwrap_or_else(|e| panic!("{e}"));
     let textures = BlockTextures::new(&gfx, &table);
@@ -78,6 +87,10 @@ fn setup(mut commands: Commands, gfx: Res<Graphics>, assets: Res<Assets>, mut ch
         ChunkRendererDesc { ambient_occlusion: true, ..default() },
     ));
     commands.insert_resource(ShadowRenderer::new(&gfx, ShadowDesc::default()));
+    match assets.load_entities() {
+        Ok(library) => commands.insert_resource(EntityRenderer::new(&gfx, &assets, &library, default())),
+        Err(e) => eprintln!("[entity] nincsenek entitások: {e}"),
+    }
 
     gfx.state(State { depth: Some(DepthState::default()), cull: Cull::Back, ..default() });
 
@@ -198,24 +211,33 @@ fn draw(
     cam: Res<Camera>,
     day: Res<DayCycle>,
     renderer: Res<ChunkRenderer>,
+    entities: Option<Res<EntityRenderer>>,
     mut shadows: ResMut<ShadowRenderer>,
 ) {
     let sky = day.sky();
     let lighting = day.lighting();
-    shadows.render(&gfx, lighting.sun_dir, cam.pos, renderer.revision(), |gfx, pass| renderer.draw_shadow(gfx, pass));
+    let entities = entities.as_deref();
+    let revision = ShadowRevision { world: renderer.revision(), dynamic: entities.map_or(0, EntityRenderer::revision) };
+    shadows.render(&gfx, lighting.sun_dir, cam.pos, revision, |gfx, pass| {
+        renderer.draw_shadow(gfx, pass);
+        if let Some(e) = entities {
+            e.draw_shadow(gfx, pass);
+        }
+    });
 
     gfx.clear(Clear { color: Some(sky.extend(1.0)), ..default() });
     let size = gfx.size().as_vec2();
     let projection = proj::perspective(70f32.to_radians(), size.x / size.y.max(1.0), 0.1, 1000.0);
-    renderer.draw(
-        &gfx,
-        &ChunkView {
-            view_proj: projection * look_to(cam.pos, cam.forward(), Vec3::Y),
-            camera: cam.pos,
-            lighting,
-            shadow: shadows.map(),
-        },
-    );
+    let view = ChunkView {
+        view_proj: projection * look_to(cam.pos, cam.forward(), Vec3::Y),
+        camera: cam.pos,
+        lighting,
+        shadow: shadows.map(),
+    };
+    renderer.draw(&gfx, &view);
+    if let Some(e) = entities {
+        e.draw(&gfx, &view);
+    }
 }
 
 /// Napszak: a játék dolga, az engine csak a kész fényeket és az árnyék irányát kapja.

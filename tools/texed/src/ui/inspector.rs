@@ -59,21 +59,39 @@ fn texture_settings(app: &mut App, ui: &mut egui::Ui, index: usize) {
         }
     });
     let Some(index) = app.current else { return };
+    let stretch = &mut app.resize_stretch;
     let tex = &mut app.project.content.textures[index].tex;
+    let mut size = tex.size;
     ui.horizontal(|ui| {
-        ui.label("Méret");
-        let old = tex.size;
-        for size in Texture::SIZES {
-            ui.selectable_value(&mut tex.size, size, format!("{size}"));
-        }
-        if tex.size != old {
-            // Az alakzatok arányosan követik a méretet.
-            let k = tex.size as f32 / old as f32;
-            for s in &mut tex.shapes {
-                s.scale(egui::Pos2::ZERO, egui::Vec2::splat(k));
+        ui.label("Export méret");
+        ui.add(DragValue::new(&mut size[0]).range(1..=Texture::MAX_SIDE).speed(0.2).prefix("szél. "));
+        ui.label("×");
+        ui.add(DragValue::new(&mut size[1]).range(1..=Texture::MAX_SIDE).speed(0.2).prefix("mag. "));
+    });
+    ui.horizontal(|ui| {
+        for s in Texture::SIZES {
+            if ui.selectable_label(size == [s, s], format!("{s}²")).clicked() {
+                size = [s, s];
             }
         }
+        if ui.small_button("×2").on_hover_text("Kétszeres felbontás").clicked() {
+            size = size.map(|v| v * 2);
+        }
+        if ui.small_button("÷2").on_hover_text("Fél felbontás").clicked() {
+            size = size.map(|v| (v / 2).max(1));
+        }
     });
+    ui.horizontal(|ui| {
+        ui.label("Méretezéskor");
+        ui.selectable_value(stretch, true, "nyújt").on_hover_text("Az alakzatok arányosan követik (ugyanaz a kép, más felbontás)");
+        ui.selectable_value(stretch, false, "vászon").on_hover_text("Az alakzatok a helyükön maradnak: a vászon jobbra és lefelé bővül vagy vágódik");
+    });
+    if size != tex.size {
+        tex.resize(size, *stretch);
+    }
+    if !tex.is_square() {
+        ui.weak("Nem négyzetes: blokkhoz nem, entitáshoz jó.");
+    }
     ui.horizontal(|ui| {
         ui.label("Szintmélység");
         ui.add(DragValue::new(&mut tex.depth).speed(0.05).range(0.25..=8.0).suffix(" texel"))

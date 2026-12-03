@@ -8,8 +8,9 @@ use egui::{Pos2, pos2};
 /// A raszterizált textúra. Minden tömb sor-folytonos, a bal felső saroktól.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Maps {
-    /// Oldalhossz pixelben.
-    pub size: u32,
+    /// Méret pixelben.
+    pub width: u32,
+    pub height: u32,
     /// sRGB, nem előszorzott RGBA.
     pub color: Vec<[u8; 4]>,
     /// Mélységi szint, 0..=5.
@@ -27,8 +28,8 @@ pub const MAX_LEVELS: u8 = f::engine::Pom::MAX_LEVELS;
 /// A textúra raszterizálása. `scale` > 1: nagyobb felbontás ugyanabból a vektorból (a
 /// szerkesztő sima nézetéhez); a játék mindig `scale = 1`-et kap.
 pub fn rasterize(tex: &Texture, scale: u32) -> Maps {
-    let size = tex.size * scale;
-    let n = (size * size) as usize;
+    let (width, height) = (tex.width() * scale, tex.height() * scale);
+    let n = (width * height) as usize;
     let mut color = vec![[0u8; 4]; n];
     let mut depth = vec![0u8; n];
     // Alapból lapos: a mélység éleit a játék POM-ja rajzolja valódi falként.
@@ -36,7 +37,7 @@ pub fn rasterize(tex: &Texture, scale: u32) -> Maps {
     let mut emissive = vec![0u8; n];
 
     for shape in tex.shapes.iter().filter(|s| s.visible) {
-        let mask = coverage(shape, size, scale as f32);
+        let mask = coverage(shape, width, height, scale as f32);
         let bounds = shape.bounds();
         for (i, _) in mask.iter().enumerate().filter(|(_, inside)| **inside) {
             if let Some(c) = shape.color {
@@ -48,22 +49,22 @@ pub fn rasterize(tex: &Texture, scale: u32) -> Maps {
             if let Some(e) = shape.emissive {
                 emissive[i] = (e.min(100) as u32 * 255 / 100) as u8;
             }
-            let p = pos2((i as u32 % size) as f32 + 0.5, (i as u32 / size) as f32 + 0.5) / scale as f32;
+            let p = pos2((i as u32 % width) as f32 + 0.5, (i as u32 / width) as f32 + 0.5) / scale as f32;
             if let Some(n) = shape_normal(shape.normal, p, bounds) {
                 normal[i] = n;
             }
         }
     }
-    Maps { size, color, depth, normal, emissive }
+    Maps { width, height, color, depth, normal, emissive }
 }
 
 /// Melyik pixel közepe van az alakzatban (páros-páratlan szabály, soronkénti metszéspontokkal).
-fn coverage(shape: &Shape, size: u32, scale: f32) -> Vec<bool> {
+fn coverage(shape: &Shape, width: u32, height: u32, scale: f32) -> Vec<bool> {
     let polygons: Vec<Vec<Pos2>> =
         shape.flatten().into_iter().map(|poly| poly.into_iter().map(|p| (p.to_vec2() * scale).to_pos2()).collect()).collect();
-    let mut mask = vec![false; (size * size) as usize];
+    let mut mask = vec![false; (width * height) as usize];
     let mut xs = Vec::new();
-    for row in 0..size {
+    for row in 0..height {
         let y = row as f32 + 0.5;
         xs.clear();
         for poly in &polygons {
@@ -78,9 +79,9 @@ fn coverage(shape: &Shape, size: u32, scale: f32) -> Vec<bool> {
         for pair in xs.as_chunks::<2>().0 {
             // A pixel közepe (x + 0.5) a [bal, jobb) szakaszban.
             let first = (pair[0] - 0.5).ceil().max(0.0) as u32;
-            let last = ((pair[1] - 0.5).ceil() as i64).min(size as i64);
+            let last = ((pair[1] - 0.5).ceil() as i64).min(width as i64);
             for x in first..last.max(0) as u32 {
-                mask[(row * size + x) as usize] = true;
+                mask[(row * width + x) as usize] = true;
             }
         }
     }
@@ -157,7 +158,7 @@ impl Maps {
 
     #[cfg(test)]
     pub fn index(&self, x: u32, y: u32) -> usize {
-        (y.min(self.size - 1) * self.size + x.min(self.size - 1)) as usize
+        (y.min(self.height - 1) * self.width + x.min(self.width - 1)) as usize
     }
 }
 
@@ -167,7 +168,7 @@ mod tests {
     use egui::Rect;
 
     fn tex_with(shapes: Vec<Shape>) -> Texture {
-        Texture { size: 8, depth: 2.0, shapes }
+        Texture { size: [8, 8], depth: 2.0, shapes }
     }
 
     #[test]
@@ -207,7 +208,7 @@ mod tests {
         let mut s = Shape::rect("t", Rect::from_min_max(pos2(0.0, 0.0), pos2(8.0, 8.0)));
         s.normal = NormalMode::Tilt { direction: 0.0, slope: 90.0 };
         let maps = rasterize(&tex_with(vec![s.clone()]), 2);
-        assert_eq!(maps.size, 16);
+        assert_eq!((maps.width, maps.height), (16, 16));
         assert!((maps.normal[0][0] - 1.0).abs() < 1e-5);
         s.normal = NormalMode::Dome { strength: 1.0 };
         let maps = rasterize(&tex_with(vec![s]), 1);

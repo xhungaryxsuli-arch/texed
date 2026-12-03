@@ -82,6 +82,12 @@ impl Graphics {
         Buffer::create(&self.0.dev, data, desc)
     }
 
+    /// Frame-enként újraírt adathoz: a CPU közvetlenül a GPU által olvasott memóriába ír (nincs
+    /// staging, nincs várakozás). Minden frame-ben újat kérj; a régi a GPU-munka végén szabadul.
+    pub fn dynamic_buffer<T: bytemuck::Pod>(&self, data: &[T], desc: BufferDesc) -> Buffer {
+        Buffer::create_dynamic(&self.0.dev, data, desc).unwrap_or_else(|e| panic!("dinamikus buffer létrehozása: {e}"))
+    }
+
     /// Textúra létrehozása (és feltöltése, mip-generálással).
     pub fn texture(&self, desc: TextureDesc) -> Texture {
         self.try_texture(desc).unwrap_or_else(|e| panic!("textúra létrehozása: {e}"))
