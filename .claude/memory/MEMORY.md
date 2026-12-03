@@ -1,0 +1,10 @@
+- [Engine architecture](engine-architecture.md) — Vulkan+Bevy engine layout and tech decisions
+- [API style feedback](feedback-api-style.md) — resources over plugin fields, GL-feel, no globals
+- [Project goal and deadline](project-goal-deadline.md) — diakproject.hu entry, demo ~2 days before winter break, don't rush
+- [User background](user-background.md) — OpenGL background, new to threads, unstructured prompts OK, wants module diagram later
+- [Visual testing](feedback-visual-testing.md) — X11 screenshots/xdotool on user's screen; warn before input tests, build before run
+- [Prisms and BlockEntities](prisms-and-block-entities.md) — model kinds, chunk-mesh prisms, static groups, perf lessons
+- [Engine/game boundary](engine-game-boundary.md) — user writes game, AI engine; mechanism vs policy rule
+- [Vector, not voxel](vector-not-voxel.md) — "voxel art" from a tired user means vector art; don't remark on it
+- [texed goals](texed-goals.md) — pro vector editor target, current complaints backlog
+- [Engine trim plan](engine-trim-plan.md) — engine took over too much, will be cut later; skeleton main.rs pending
