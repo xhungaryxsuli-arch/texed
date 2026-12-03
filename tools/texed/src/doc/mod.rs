@@ -9,6 +9,7 @@ pub mod raster;
 pub mod shape;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use f::engine::{Channel, Clip};
 use shape::Shape;
 
 /// Egy textúra vektoros forrása (`textures/src/<név>.vtex`, RON). A neve a fájlnév.
@@ -25,6 +26,43 @@ pub struct Texture {
     pub depth: f32,
     /// Alulról felfelé: a később jövő festi felül a korábbit.
     pub shapes: Vec<Shape>,
+    /// Animáció: az alakzatok (név szerint) kulcskockákkal mozognak; exportkor képkockákra
+    /// raszterizálódik (egymás alatt az atlaszban), a játék pedig lejátssza.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animation: Option<TexAnim>,
+}
+
+/// Egy textúra animációja: kulcskockás klip (alakzatnév = a sáv `part`-ja; eltolás texelben, forgatás
+/// fokban, méret szorzóként az alakzat közepe körül) és a képkocka-sebesség.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TexAnim {
+    /// Képkocka / s az exportban (a kockák száma: `length * fps`).
+    pub fps: f32,
+    pub clip: Clip,
+}
+
+impl TexAnim {
+    pub const MAX_FRAMES: u32 = 64;
+
+    pub fn new() -> Self {
+        Self { fps: 8.0, clip: Clip::new("anim", 1.0) }
+    }
+
+    /// Az exportált képkockák száma (legalább 2, különben nincs mit lejátszani).
+    pub fn frames(&self) -> u32 {
+        ((self.clip.length * self.fps).round() as u32).clamp(2, Self::MAX_FRAMES)
+    }
+
+    /// A `k`. képkocka időpontja a klipben (a hurok varrat nélküli: az utolsó kocka után az első jön).
+    pub fn frame_time(&self, k: u32) -> f32 {
+        k as f32 * self.clip.length / self.frames() as f32
+    }
+}
+
+impl Default for TexAnim {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -53,7 +91,28 @@ impl Texture {
     pub const MAX_SIDE: u32 = 512;
 
     pub fn new(size: [u32; 2]) -> Self {
-        Self { size, depth: f::engine::Pom::DEFAULT_DEPTH, shapes: Vec::new() }
+        Self { size, depth: f::engine::Pom::DEFAULT_DEPTH, shapes: Vec::new(), animation: None }
+    }
+
+    /// Az animáció `time`-kori állása: az alakzatok a sávjaik szerint elmozdítva (a kulcs nélküliek a
+    /// helyükön). Animáció nélkül önmaga másolata.
+    pub fn posed(&self, time: f32) -> Texture {
+        let mut out = self.clone();
+        let Some(anim) = &self.animation else { return out };
+        let clip = &anim.clip;
+        let t = clip.wrap(time);
+        for shape in &mut out.shapes {
+            let sample = |channel: Channel| clip.track(&shape.name, channel).map_or(channel.rest(), |tr| tr.sample(t, clip.length, clip.looping));
+            let (position, rotation, scale) = (sample(Channel::Position), sample(Channel::Rotation), sample(Channel::Scale));
+            if position == Channel::Position.rest() && rotation == Channel::Rotation.rest() && scale == Channel::Scale.rest() {
+                continue;
+            }
+            let center = shape.bounds().center();
+            shape.scale(center, egui::vec2(scale.x, scale.y));
+            shape.rotate(center, rotation.z);
+            shape.translate(egui::vec2(position.x, position.y));
+        }
+        out
     }
 
     pub fn width(&self) -> u32 {
@@ -118,6 +177,27 @@ mod tests {
         assert!(text.contains("size: 64,"), "négyzetes: egy szám, mint a régi fájlokban");
         assert_eq!(Texture::from_ron(&text).unwrap(), tex);
         assert!(Texture::from_ron("(size: 0, depth: 2.0, shapes: [])").is_err());
+    }
+
+    #[test]
+    fn posed_moves_shapes_with_their_tracks_and_loops() {
+        let mut tex = Texture::new([16, 16]);
+        tex.shapes.push(shape::Shape::rect("a", egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(4.0, 4.0))));
+        tex.shapes.push(shape::Shape::rect("b", egui::Rect::from_min_max(egui::pos2(8.0, 8.0), egui::pos2(12.0, 12.0))));
+        let mut anim = TexAnim::new();
+        let track = anim.clip.track_mut("a", Channel::Position);
+        track.set_key(0.0, f::engine::Channel::Position.rest(), f::engine::Ease::Linear, 0.01);
+        track.set_key(0.5, bevy_math::Vec3::new(8.0, 0.0, 0.0), f::engine::Ease::Linear, 0.01);
+        anim.clip.sort();
+        tex.animation = Some(anim);
+        assert_eq!(tex.posed(0.0), { let mut t = tex.clone(); t.animation = tex.animation.clone(); t });
+        let half = tex.posed(0.5);
+        assert_eq!(half.shapes[0].bounds().min, egui::pos2(8.0, 0.0), "a sáv szerint elmozdult");
+        assert_eq!(half.shapes[1].bounds(), tex.shapes[1].bounds(), "a kulcs nélküli a helyén marad");
+        // 1 s hosszú hurok: az 1.0 az 0.0-val egyezik.
+        assert_eq!(tex.posed(1.0).shapes[0].bounds(), tex.posed(0.0).shapes[0].bounds());
+        let text = tex.to_ron();
+        assert_eq!(Texture::from_ron(&text).unwrap(), tex, "az animáció a fájlban is megmarad");
     }
 
     #[test]

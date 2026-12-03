@@ -26,6 +26,10 @@ pub struct Block {
     pub name: String,
     /// Oldalanként a textúra neve, `Side` sorrendben (t b n s e w).
     pub sides: [String; 6],
+    /// Folyadék (`| liquid`): nem tömör, nem kerül a chunk meshbe.
+    pub liquid: bool,
+    /// Átlátszó (kivágott) csempe, pl. lomb: nem takar, de tömör.
+    pub transparent: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -80,7 +84,7 @@ impl Project {
         if let Ok(text) = std::fs::read_to_string(assets.join("blocks.txt")) {
             match BlockFile::parse(&text) {
                 Ok(file) => {
-                    blocks = file.blocks.into_iter().map(|b| Block { name: b.name, sides: b.sides }).collect();
+                    blocks = file.blocks.into_iter().map(|b| Block { name: b.name, sides: b.sides, liquid: b.liquid, transparent: b.transparent }).collect();
                 }
                 Err(errors) => warnings.push(format!("blocks.txt:\n  {}", errors.join("\n  "))),
             }
@@ -320,7 +324,7 @@ pub fn bake(content: &Content) -> Baked {
     };
     let entries: Vec<&Entry> = content.textures.iter().filter(|e| !entity_only(&e.name)).collect();
     let (size, color, material, tiles) = bake_atlas(&entries);
-    let blocks = content.blocks.iter().map(|b| BlockDef { name: b.name.clone(), sides: b.sides.clone(), line: 0 }).collect();
+    let blocks = content.blocks.iter().map(|b| BlockDef { name: b.name.clone(), sides: b.sides.clone(), liquid: b.liquid, transparent: b.transparent, line: 0 }).collect();
     let file = BlockFile { atlas: ATLAS.into(), material: Some(MATERIAL.into()), tiles, blocks };
     Baked { size, color, material, file }
 }
@@ -335,28 +339,46 @@ pub fn bake_entities(content: &Content) -> Baked {
     Baked { size, color, material, file }
 }
 
-/// Textúrák egy atlaszba: méret, szín, anyag, csempék.
+/// Textúrák egy atlaszba: méret, szín, anyag, csempék. Az animált textúra minden képkockája külön
+/// raszterizálódik, és függőlegesen egymás alá kerül; a csempe téglalapja az első kocka.
 fn bake_atlas(entries: &[&Entry]) -> ([u32; 2], Vec<u8>, Vec<u8>, Vec<TileDef>) {
-    let maps: Vec<Maps> = entries.iter().map(|e| rasterize(&e.tex, 1)).collect();
-    let packing = pack::pack(&maps.iter().map(|m| [m.width, m.height]).collect::<Vec<_>>());
+    let frames: Vec<Vec<Maps>> = entries
+        .iter()
+        .map(|e| match &e.tex.animation {
+            Some(anim) => (0..anim.frames()).map(|k| rasterize(&e.tex.posed(anim.frame_time(k)), 1)).collect(),
+            None => vec![rasterize(&e.tex, 1)],
+        })
+        .collect();
+    let sizes: Vec<[u32; 2]> = frames.iter().map(|f| [f[0].width, f[0].height * f.len() as u32]).collect();
+    let packing = pack::pack(&sizes);
     let [w, h] = packing.size;
     let mut color = vec![0u8; (w * h * 4) as usize];
     let mut material: Vec<u8> = [128, 128, 0, 0].repeat((w * h) as usize);
     let mut tiles = Vec::new();
 
-    for ((entry, m), [x0, y0]) in entries.iter().zip(&maps).zip(&packing.positions) {
-        let (src_color, src_material) = (m.color_rgba(), m.material_rgba());
-        let row_bytes = (m.width * 4) as usize;
-        for row in 0..m.height as usize {
-            let src = row * row_bytes..(row + 1) * row_bytes;
-            let dst = (((y0 + row as u32) * w + x0) * 4) as usize;
-            color[dst..dst + row_bytes].copy_from_slice(&src_color[src.clone()]);
-            material[dst..dst + row_bytes].copy_from_slice(&src_material[src]);
+    for ((entry, frames), [x0, y0]) in entries.iter().zip(&frames).zip(&packing.positions) {
+        let first = &frames[0];
+        for (k, m) in frames.iter().enumerate() {
+            let (src_color, src_material) = (m.color_rgba(), m.material_rgba());
+            let row_bytes = (m.width * 4) as usize;
+            for row in 0..m.height as usize {
+                let src = row * row_bytes..(row + 1) * row_bytes;
+                let dst = (((y0 + k as u32 * m.height + row as u32) * w + x0) * 4) as usize;
+                color[dst..dst + row_bytes].copy_from_slice(&src_color[src.clone()]);
+                material[dst..dst + row_bytes].copy_from_slice(&src_material[src]);
+            }
         }
-        let levels = m.levels();
-        let rect = TileRect { min: [*x0, *y0].into(), max: [x0 + m.width - 1, y0 + m.height - 1].into() };
+        let levels = frames.iter().map(|m| m.levels()).max().unwrap_or(0);
+        let rect = TileRect { min: [*x0, *y0].into(), max: [x0 + first.width - 1, y0 + first.height - 1].into() };
         let pom = (levels > 0).then_some(Pom { levels, depth: entry.tex.depth });
-        let material = TileMaterial { normal: m.has_normals(), pom, emissive: m.has_emissive() };
+        let animated = entry.tex.animation.as_ref().map(|a| (frames.len() as u32, a.fps));
+        let material = TileMaterial {
+            normal: frames.iter().any(|m| m.has_normals()),
+            pom,
+            emissive: frames.iter().any(|m| m.has_emissive()),
+            frames: animated.map_or(0, |a| a.0),
+            fps: animated.map_or(0.0, |a| a.1),
+        };
         tiles.push(TileDef { name: entry.name.clone(), rect, material, line: 0 });
     }
     (packing.size, color, material, tiles)
@@ -433,7 +455,7 @@ mod tests {
         deep.shapes.push(pit);
         let content = Content {
             textures: vec![Entry { name: "deep".into(), tex: deep }, Entry { name: "flat".into(), tex: flat }],
-            blocks: vec![Block { name: "Stone".into(), sides: std::array::from_fn(|i| if i == 0 { "deep" } else { "flat" }.into()) }],
+            blocks: vec![Block { name: "Stone".into(), sides: std::array::from_fn(|i| if i == 0 { "deep" } else { "flat" }.into()), liquid: false }],
             entities: Vec::new(),
         };
         let baked = bake(&content);
@@ -447,6 +469,24 @@ mod tests {
         let r = baked.file.tiles[1].rect;
         let i = ((r.min.y * baked.size[0] + r.min.x) * 4) as usize;
         assert_eq!(&baked.color[i..i + 4], &[1, 2, 3, 255]);
+    }
+
+    #[test]
+    fn animated_textures_bake_a_frame_strip() {
+        use crate::doc::TexAnim;
+        let mut tex = Texture::with_background([8, 8], [10, 20, 30, 255]);
+        let mut anim = TexAnim::new();
+        anim.fps = 4.0;
+        anim.clip.length = 1.0;
+        tex.animation = Some(anim);
+        let content = Content { textures: vec![Entry { name: "viz".into(), tex }], blocks: Vec::new(), entities: Vec::new() };
+        let baked = bake(&content);
+        let tile = &baked.file.tiles[0];
+        assert_eq!((tile.material.frames, tile.material.fps), (4, 4.0));
+        assert_eq!(tile.rect.size(), bevy_math::UVec2::new(8, 8), "a téglalap az első kocka");
+        assert!(baked.size[1] >= 8 * 4, "a csík minden kockája belefér: {:?}", baked.size);
+        let parsed = BlockFile::parse(&baked.file.write(HEADER)).unwrap();
+        assert_eq!(parsed.tiles[0].material.frames, 4);
     }
 
     #[test]

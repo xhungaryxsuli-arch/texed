@@ -13,6 +13,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     };
     texture_settings(app, ui, index);
     ui.separator();
+    super::anim::show(app, ui, index);
+    ui.separator();
     layers(app, ui);
     ui.separator();
     if let Some(sel) = app.selected {

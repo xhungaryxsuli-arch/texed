@@ -15,6 +15,10 @@ pub struct BlockTable {
     tile_ids: HashMap<String, TileId>,
     /// `BlockId` szerint indexelve; a 0. (levegő) helyén csak kitöltés van.
     blocks: Vec<[TileId; 6]>,
+    /// `BlockId` szerint: folyadék-e (`| liquid`).
+    liquid: Vec<bool>,
+    /// `BlockId` szerint: átlátszó (kivágott) csempe-e (`| transparent`).
+    transparent: Vec<bool>,
 }
 
 impl BlockTable {
@@ -49,6 +53,16 @@ impl BlockTable {
     /// azonosítóra `None`.
     pub fn block(&self, block: BlockId) -> Option<[TileId; 6]> {
         if block.is_air() { None } else { self.blocks.get(block.0 as usize).copied() }
+    }
+
+    /// Folyadék-e a blokk (`blocks.txt`: `| liquid`). A levegő és az ismeretlen azonosító nem.
+    pub fn is_liquid(&self, block: BlockId) -> bool {
+        self.liquid.get(block.0 as usize).copied().unwrap_or(false)
+    }
+
+    /// Átlátszó (kivágott csempés, pl. lomb) blokk-e (`blocks.txt`: `| transparent`).
+    pub fn is_transparent(&self, block: BlockId) -> bool {
+        self.transparent.get(block.0 as usize).copied().unwrap_or(false)
     }
 
     /// Hány `BlockId` létezik (a levegővel együtt).
@@ -91,8 +105,10 @@ impl BlockTable {
                 errors.push(format!("sor {line}: a(z) `{}` csempe kétszer szerepel", t.name));
                 continue;
             }
+            // Animált csempénél a további kockák a téglalap alatt vannak.
+            let last_row = t.rect.max.y + t.material.frames.saturating_sub(1) * (t.rect.max.y - t.rect.min.y + 1);
             if let Some(atlas) = &atlas
-                && (t.rect.max.x >= atlas.size.x || t.rect.max.y >= atlas.size.y)
+                && (t.rect.max.x >= atlas.size.x || last_row >= atlas.size.y)
             {
                 errors.push(format!("sor {line}: `{}` kilóg az atlaszból ({}x{})", t.name, atlas.size.x, atlas.size.y));
             }
@@ -107,7 +123,7 @@ impl BlockTable {
         }
 
         // Blokkok.
-        let mut found: HashMap<&str, [TileId; 6]> = HashMap::new();
+        let mut found: HashMap<&str, ([TileId; 6], bool, bool)> = HashMap::new();
         for b in &file.blocks {
             let line = b.line;
             if found.contains_key(b.name.as_str()) {
@@ -129,13 +145,19 @@ impl BlockTable {
                     None => errors.push(format!("sor {line}: `{}`: ismeretlen csempe: `{tile}`", b.name)),
                 }
             }
-            found.insert(&b.name, sides);
+            found.insert(&b.name, (sides, b.liquid, b.transparent));
         }
 
         let mut blocks = vec![[TileId(0); 6]];
+        let mut liquid = vec![false];
+        let mut transparent = vec![false];
         for name in B::NAMES {
             match found.get(*name) {
-                Some(sides) => blocks.push(*sides),
+                Some((sides, is_liquid, is_transparent)) => {
+                    blocks.push(*sides);
+                    liquid.push(*is_liquid);
+                    transparent.push(*is_transparent);
+                }
                 None => errors.push(format!("a(z) `{name}` blokk hiányzik a `blocks:` szekcióból")),
             }
         }
@@ -148,6 +170,8 @@ impl BlockTable {
                 materials: file.tiles.iter().map(|t| t.material).collect(),
                 tile_ids: tile_ids.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
                 blocks,
+                liquid,
+                transparent,
             }),
             _ => Err(errors),
         }

@@ -1,0 +1,36 @@
+(
+    size: 16,
+    depth: 2.0,
+    shapes: [
+        (
+            name: "haj",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 0.0)), (pos: (x: 16.0, y: 0.0)), (pos: (x: 16.0, y: 16.0)), (pos: (x: 0.0, y: 16.0))],
+            ],
+            color: Some((74, 48, 32, 255)),
+            depth: Some(0),
+            normal: Auto,
+        ),
+        (
+            name: "tincs",
+            visible: true,
+            contours: [
+                [(pos: (x: 3.0, y: 2.0)), (pos: (x: 6.0, y: 2.0)), (pos: (x: 6.0, y: 5.0)), (pos: (x: 3.0, y: 5.0))],
+            ],
+            color: Some((92, 62, 42, 255)),
+            depth: Some(0),
+            normal: Auto,
+        ),
+        (
+            name: "tincs2",
+            visible: true,
+            contours: [
+                [(pos: (x: 9.0, y: 8.0)), (pos: (x: 13.0, y: 8.0)), (pos: (x: 13.0, y: 11.0)), (pos: (x: 9.0, y: 11.0))],
+            ],
+            color: Some((60, 38, 26, 255)),
+            depth: Some(0),
+            normal: Auto,
+        ),
+    ],
+)

@@ -1,6 +1,6 @@
 //! Chunk meshelés: minden látható blokk-oldal egy `Face` (8 bájt), sarkonkénti AO-val.
 
-use crate::engine::blocks::{Side, TileId};
+use crate::engine::blocks::{BlockId, Side, TileId};
 use super::prism::{PrismDef, face_map, placed_size};
 use crate::engine::chunks::{CHUNK_SIZE, Chunk, Chunks};
 use bevy_math::{IVec3, UVec3, Vec3};
@@ -64,8 +64,8 @@ pub const CORNERS: [[[i32; 3]; 4]; 6] = [
 /// Egy chunk látható oldalai. Egy oldal akkor látszik, ha a szomszéd blokk levegő; a chunk
 /// határán a szomszéd chunkból néz (ha az nincs betöltve, levegőnek veszi). `ao`: sarkonkénti
 /// takarás számítása (a szomszéd chunkokból is, átlósan).
-pub fn build_faces(chunks: &Chunks, chunk: &Chunk, block_tiles: &[[TileId; 6]], ao: bool) -> Vec<Face> {
-    let near = Near::new(chunks, chunk);
+pub fn build_faces(chunks: &Chunks, chunk: &Chunk, block_tiles: &[[TileId; 6]], flags: &[u8], ao: bool) -> Vec<Face> {
+    let near = Near::new(chunks, chunk, flags);
     let solid = |p: IVec3| near.solid(p);
 
     let mut faces = Vec::new();
@@ -74,7 +74,7 @@ pub fn build_faces(chunks: &Chunks, chunk: &Chunk, block_tiles: &[[TileId; 6]], 
             for x in 0..CHUNK_SIZE {
                 let local = UVec3::new(x, y, z);
                 let block = chunk.get(local);
-                if block.is_air() {
+                if block.is_air() || has_flag(flags, block, LIQUID) {
                     continue;
                 }
                 let Some(tiles) = block_tiles.get(block.0 as usize) else { continue };
@@ -82,6 +82,10 @@ pub fn build_faces(chunks: &Chunks, chunk: &Chunk, block_tiles: &[[TileId; 6]], 
                     let normal = side.normal();
                     let front = local.as_ivec3() + normal;
                     if solid(front) {
+                        continue;
+                    }
+                    // Két azonos átlátszó blokk (lomb) között nincs oldal.
+                    if has_flag(flags, block, TRANSPARENT) && near.block(front) == block {
                         continue;
                     }
                     let tile = tiles[side as usize];
@@ -116,25 +120,50 @@ pub fn build_faces(chunks: &Chunks, chunk: &Chunk, block_tiles: &[[TileId; 6]], 
 struct Near<'a> {
     chunk: &'a Chunk,
     near: [Option<&'a Chunk>; 27],
+    flags: &'a [u8],
+}
+
+/// A blokk jelzői (`ChunkRenderer`-ben `BlockId` szerint): folyadék (nem kerül a meshbe), átlátszó (nem takar).
+pub const LIQUID: u8 = 1;
+pub const TRANSPARENT: u8 = 2;
+
+fn has_flag(flags: &[u8], block: BlockId, flag: u8) -> bool {
+    flags.get(block.0 as usize).is_some_and(|f| f & flag != 0)
 }
 
 impl<'a> Near<'a> {
-    fn new(chunks: &'a Chunks, chunk: &'a Chunk) -> Self {
+    fn new(chunks: &'a Chunks, chunk: &'a Chunk, flags: &'a [u8]) -> Self {
         let near = std::array::from_fn(|i| {
             let d = IVec3::new(i as i32 % 3, i as i32 / 3 % 3, i as i32 / 9) - 1;
             if d == IVec3::ZERO { Some(chunk) } else { chunks.at(chunk.pos() + d).and_then(|h| chunks.get(h)) }
         });
-        Self { chunk, near }
+        Self { chunk, near, flags }
     }
 
-    /// Tömör-e a blokk (chunk-koordinátában, a chunkon kívül is); a be nem töltött levegő.
+    /// Tömör-e a blokk (chunk-koordinátában, a chunkon kívül is); a be nem töltött és a folyadék nem.
     fn solid(&self, p: IVec3) -> bool {
+        let block = match self.chunk.try_get(p) {
+            Some(b) => b,
+            None => {
+                let size = IVec3::splat(CHUNK_SIZE as i32);
+                let d = p.div_euclid(size) + 1;
+                match self.near[(d.x + d.y * 3 + d.z * 9) as usize] {
+                    Some(c) => c.get(p.rem_euclid(size).as_uvec3()),
+                    None => return false,
+                }
+            }
+        };
+        !block.is_air() && !has_flag(self.flags, block, LIQUID | TRANSPARENT)
+    }
+
+    /// A blokk (a be nem töltött chunkban levegő).
+    fn block(&self, p: IVec3) -> BlockId {
         if let Some(b) = self.chunk.try_get(p) {
-            return !b.is_air();
+            return b;
         }
         let size = IVec3::splat(CHUNK_SIZE as i32);
         let d = p.div_euclid(size) + 1;
-        self.near[(d.x + d.y * 3 + d.z * 9) as usize].is_some_and(|c| !c.get(p.rem_euclid(size).as_uvec3()).is_air())
+        self.near[(d.x + d.y * 3 + d.z * 9) as usize].map_or(BlockId::AIR, |c| c.get(p.rem_euclid(size).as_uvec3()))
     }
 }
 
@@ -177,12 +206,12 @@ fn cells_of(min: Vec3, max: Vec3) -> (IVec3, IVec3) {
 
 /// Egy chunk lerakott Prismjeinek látható oldalai. Egy oldal kimarad, ha egy cellahatárra esik, és
 /// a túloldalon végig tömör blokk áll, vagy egy másik Prism fedi le pontosan (a chunk Prismjei közt).
-pub fn build_prism_faces(chunks: &Chunks, chunk: &Chunk, defs: &[PrismDef]) -> Vec<PrismFace> {
+pub fn build_prism_faces(chunks: &Chunks, chunk: &Chunk, defs: &[PrismDef], flags: &[u8]) -> Vec<PrismFace> {
     let placed = chunk.prisms();
     if placed.is_empty() {
         return Vec::new();
     }
-    let near = Near::new(chunks, chunk);
+    let near = Near::new(chunks, chunk, flags);
     // Minden Prism: a doboza lerakva.
     let boxes: Vec<Option<(Vec3, Vec3)>> =
         placed.iter().map(|p| defs.get(p.prism.0 as usize).map(|d| (p.pos, p.pos + placed_size(d.size, p.facing)))).collect();
@@ -300,16 +329,16 @@ mod tests {
         let mut chunks = Chunks::default();
         let a = chunks.load(IVec3::ZERO, |c| c.set(UVec3::new(31, 0, 0), BlockId(1)));
         chunks.generate_pending();
-        let faces = build_faces(&chunks, chunks.get(a).unwrap(), &tiles, false);
+        let faces = build_faces(&chunks, chunks.get(a).unwrap(), &tiles, &[], false);
         assert_eq!(faces.len(), 6);
 
         // A keleti szomszédban egy blokk közvetlenül mellette: a keleti oldal eltűnik.
         let b = chunks.load(IVec3::X, |c| c.set(UVec3::new(0, 0, 0), BlockId(1)));
         chunks.generate_pending();
-        let faces = build_faces(&chunks, chunks.get(a).unwrap(), &tiles, false);
+        let faces = build_faces(&chunks, chunks.get(a).unwrap(), &tiles, &[], false);
         assert_eq!(faces.len(), 5);
         assert!(faces.iter().all(|f| (f.data >> 15) & 7 != Side::East as u32));
-        assert_eq!(build_faces(&chunks, chunks.get(b).unwrap(), &tiles, false).len(), 5);
+        assert_eq!(build_faces(&chunks, chunks.get(b).unwrap(), &tiles, &[], false).len(), 5);
     }
 
     #[test]
@@ -332,7 +361,7 @@ mod tests {
         let a = chunks.load(IVec3::ZERO, |c| c.set(UVec3::new(31, 0, 31), BlockId(1)));
         chunks.load(IVec3::new(1, 0, 1), |c| c.set(UVec3::new(0, 1, 0), BlockId(1)));
         chunks.generate_pending();
-        let faces = build_faces(&chunks, chunks.get(a).unwrap(), &tiles, true);
+        let faces = build_faces(&chunks, chunks.get(a).unwrap(), &tiles, &[], true);
         let top = faces.iter().find(|f| (f.data >> 15) & 7 == Side::Top as u32).unwrap();
         // A top sarkai: (0,1,1) (1,1,1) (1,1,0) (0,1,0); csak az (1,1,1) sarok néz a blokk felé.
         assert_eq!(top.ao(), [3, 2, 3, 3]);
@@ -346,7 +375,7 @@ mod tests {
         let mut chunks = Chunks::default();
         let a = chunks.load(IVec3::ZERO, |c| c.fill(BlockId(1)));
         chunks.generate_pending();
-        let faces = build_faces(&chunks, chunks.get(a).unwrap(), &tiles, false);
+        let faces = build_faces(&chunks, chunks.get(a).unwrap(), &tiles, &[], false);
         assert_eq!(faces.len(), 6 * 32 * 32);
     }
 }

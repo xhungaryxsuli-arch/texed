@@ -344,3 +344,87 @@ mod tests {
         assert!(!a.is_playing(0) && a.is_playing(1));
     }
 }
+
+/// A játék játékos-modelljének ellenőrzése: a klipek léteznek, és a pózok a várt irányba mutatnak
+/// (a modell eleje +Z, a Y fent). Ugyanazt a kódot használja, mint a játék.
+#[cfg(test)]
+mod player_model_tests {
+    use super::*;
+    use crate::engine::entity::model::EntityModel;
+    use crate::engine::entity::pose::{Pose, Skeleton};
+    use bevy_math::{Mat4, Vec3};
+
+    fn model() -> EntityModel {
+        EntityModel::from_ron(include_str!("../../../assets/entities/player.ent")).expect("player.ent érvényes")
+    }
+
+    /// Egy rész egy pontja a modell terében, a klip `time` idejében.
+    fn point(model: &EntityModel, clip: &str, time: f32, part: &str, local: Vec3) -> Vec3 {
+        let clips = BoundClip::bind_all(model);
+        let ci = model.clip_index(clip).unwrap_or_else(|| panic!("nincs `{clip}` klip"));
+        let mut animator = Animator::default();
+        animator.play(ci, &clips, Play { fade: 0.0, weight: 1.0, speed: 0.0, restart: true, looping: None });
+        animator.layer_mut(ci).unwrap().time = time;
+        let mut pose = Pose::rest(model.parts.len());
+        animator.sample(&clips, model.parts.len(), &mut pose);
+        let skeleton = Skeleton::new(model).unwrap();
+        let mut out = vec![Mat4::IDENTITY; skeleton.len()];
+        skeleton.matrices(&pose, Mat4::IDENTITY, &mut out);
+        out[model.part_index(part).unwrap()].transform_point3(local)
+    }
+
+    const FOOT: Vec3 = Vec3::new(0.0, -12.0, 0.0);
+    const HAND: Vec3 = Vec3::new(0.0, -10.0, 0.0);
+
+    #[test]
+    fn all_clips_exist() {
+        let m = model();
+        for name in ["idle", "walk", "run", "jump", "fall", "swim", "land"] {
+            assert!(m.clip_index(name).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn rest_pose_stands_32_units_tall_on_the_ground() {
+        let m = model();
+        let foot = point(&m, "idle", 0.0, "leg_l", FOOT);
+        assert!(foot.y.abs() < 0.2, "a láb a talajon: {foot}");
+        let head_top = point(&m, "idle", 0.0, "head", Vec3::new(0.0, 8.0, 0.0));
+        assert!((head_top.y - 32.0).abs() < 0.6, "{head_top}");
+    }
+
+    #[test]
+    fn walk_swings_opposite_legs_and_arms_forward_and_back() {
+        let m = model();
+        // t = 0: a bal láb előre (+z), a jobb hátra; a karok ellentétesen.
+        let (ll, lr) = (point(&m, "walk", 0.0, "leg_l", FOOT), point(&m, "walk", 0.0, "leg_r", FOOT));
+        assert!(ll.z > 3.0 && lr.z < -3.0, "{ll} {lr}");
+        let (al, ar) = (point(&m, "walk", 0.0, "arm_l", HAND), point(&m, "walk", 0.0, "arm_r", HAND));
+        assert!(al.z < -2.0 && ar.z > 2.0, "{al} {ar}");
+        // Fél periódussal később fordítva.
+        let ll2 = point(&m, "walk", 0.45, "leg_l", FOOT);
+        assert!(ll2.z < -3.0, "{ll2}");
+    }
+
+    #[test]
+    fn jump_raises_the_arms_and_swim_lies_forward() {
+        let m = model();
+        let shoulder_y = point(&m, "jump", 0.25, "arm_l", Vec3::ZERO).y;
+        let hand = point(&m, "jump", 0.25, "arm_l", HAND);
+        assert!(hand.y > shoulder_y + 3.0, "kéz a váll fölött: {hand} váll {shoulder_y}");
+        // Úszáskor a fej előrébb van a lábánál (a test vízszintes közelében).
+        let head = point(&m, "swim", 0.0, "head", Vec3::new(0.0, 4.0, 0.0));
+        let foot = point(&m, "swim", 0.0, "leg_l", FOOT);
+        assert!(head.z - foot.z > 20.0, "{head} {foot}");
+    }
+
+    #[test]
+    fn landing_crouches_and_returns() {
+        let m = model();
+        let low = point(&m, "land", 0.12, "head", Vec3::ZERO).y;
+        let rest = point(&m, "land", 0.0, "head", Vec3::ZERO).y;
+        assert!(low < rest - 2.0, "{low} < {rest}");
+        let end = point(&m, "land", 0.349, "head", Vec3::ZERO).y;
+        assert!((end - rest).abs() < 0.8, "{end} vs {rest}");
+    }
+}

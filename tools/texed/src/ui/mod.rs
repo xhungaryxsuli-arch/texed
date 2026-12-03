@@ -5,6 +5,7 @@
 //! Minden módosítás közvetlenül a `Project::content`-en történik; a képkocka végén a `track_changes`
 //! veti össze az előző állapottal (visszavonás, újrarajzolás, mentetlen jelzés).
 
+mod anim;
 mod canvas;
 mod entity;
 mod inspector;
@@ -46,6 +47,8 @@ pub struct App {
     /// Textúra átméretezésekor az alakzatok nyúljanak-e (különben a vászon bővül).
     resize_stretch: bool,
     entity: entity::State,
+    /// A textúra-animáció szerkesztésének állapota.
+    anim: anim::State,
     status: String,
 }
 
@@ -75,6 +78,7 @@ impl App {
             palette: palette::State::default(),
             resize_stretch: true,
             entity: entity::State { current: entity, ..Default::default() },
+            anim: anim::State::default(),
             status,
         }
     }

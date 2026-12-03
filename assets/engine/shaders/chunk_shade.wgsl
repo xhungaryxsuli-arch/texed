@@ -27,6 +27,8 @@ struct Globals {
     shadow_params: array<vec4<f32>, 3>,
     // 0 = nincs árnyék.
     shadows: u32,
+    // Idő másodpercben (animált csempék).
+    time: f32,
 }
 
 // Lásd `GpuTile` (chunk_renderer/textures.rs).
@@ -37,7 +39,8 @@ struct Tile {
     level_depth: f32,
     levels: u32,
     flags: u32,
-    pad: u32,
+    // Animáció: frames | fps * 16 << 8 (0: nem animált).
+    anim: u32,
 }
 
 const TILE_NORMAL: u32 = 1u;

@@ -49,7 +49,7 @@ mod tests {
     use crate::doc::project::Block;
 
     fn content(n: usize) -> Content {
-        Content { textures: vec![], blocks: (0..n).map(|i| Block { name: i.to_string(), sides: Default::default() }).collect(), entities: vec![] }
+        Content { textures: vec![], blocks: (0..n).map(|i| Block { name: i.to_string(), sides: Default::default(), liquid: false, transparent: false }).collect(), entities: vec![] }
     }
 
     #[test]

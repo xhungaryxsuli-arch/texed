@@ -22,8 +22,19 @@ fn tile_wrap(tile: Tile, cell: vec2<i32>) -> vec2<i32> {
     return ((cell % s) + s) % s;
 }
 
+// A csempe aktuális képkockája (animált csempénél az idő szerint, különben 0).
+fn tile_frame(tile: Tile) -> i32 {
+    let frames = tile.anim & 255u;
+    if (frames <= 1u) {
+        return 0;
+    }
+    let fps = f32(tile.anim >> 8u) / 16.0;
+    return i32(u32(floor(globals.time * fps)) % frames);
+}
+
+// A képkockák függőlegesen egymás alatt vannak az atlaszban (színben és anyagban is).
 fn tile_pixel(tile: Tile, cell: vec2<i32>) -> vec2<i32> {
-    return vec2<i32>(tile.min) + tile_wrap(tile, cell);
+    return vec2<i32>(tile.min) + tile_wrap(tile, cell) + vec2(0, tile_frame(tile) * i32(tile.size.y));
 }
 
 fn tile_level(tile: Tile, cell: vec2<i32>) -> f32 {

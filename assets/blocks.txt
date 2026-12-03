@@ -1,17 +1,28 @@
 # A texed generálja (cargo run -p texed); a kézi módosítás a következő exportnál elveszik.
 # Formátum: src/engine/blocks/mod.rs
 tiles: blocks, blocks_mat
-cobble:     0, 0, 63, 63, pom 4, emissive
-dirt:       64, 0, 127, 63, normal
-grass_side: 128, 0, 191, 63, normal
-grass_top:  192, 0, 255, 63, normal
-gravel:     0, 64, 63, 127, normal, pom 2, depth 1.5
-log_bark:   128, 64, 159, 95, pom 3
-log_top:    160, 64, 191, 95, pom 4
-stone:      64, 64, 127, 127, normal, pom 3
+cobble:     64, 0, 127, 63, pom 4, emissive
+dirt:       128, 0, 191, 63, normal
+grass_side: 192, 0, 255, 63, normal
+grass_top:  256, 0, 319, 63, normal
+gravel:     320, 0, 383, 63, normal, pom 2, depth 1.5
+heart:      192, 576, 207, 591
+leaves:     384, 0, 447, 63
+log_bark:   128, 576, 159, 607, pom 3
+log_top:    160, 576, 191, 607, pom 4
+sand:       448, 0, 511, 63
+snow:       0, 576, 63, 639
+stone:      64, 576, 127, 639, normal, pom 3
+water:      0, 0, 63, 63, frames 9, fps 6
 
 blocks:
 Grass:  t: grass_top, b: dirt, nsew: grass_side
 Gravel: gravel
 Stone:  stone
 Cobble: cobble
+Water:  water | liquid
+Dirt:   dirt
+Sand:   sand
+Snow:   snow
+Log:    tb: log_top, nsew: log_bark
+Leaves: leaves | transparent

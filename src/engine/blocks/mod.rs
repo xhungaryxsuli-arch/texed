@@ -15,12 +15,16 @@
 //! blocks:
 //! Grass: t: grass_top, nsew: grass_side, b: stone    # t b n s e w, tetszőlegesen összevonva
 //! Stone: stone                                        # egy név: mind a 6 oldal
+//! Leaves: leaves | transparent                       # `| transparent`: kivágott csempe (lomb): nem takar, de tömör
+//! Water: water | liquid                               # `| liquid`: folyadék: nem tömör, nem kerül a meshbe
 //! ```
 //!
 //! Anyag (csak ha van anyag-atlasz, ugyanakkora, mint a színatlasz; A = világítás):
 //! - `normal`: a csempének normal mapje van (anyag-atlasz R, G = a normál x, y),
 //! - `pom N`: parallax occlusion mapping N mélységi szinttel (1..=5, anyag-atlasz B = mélység),
 //! - `depth D`: egy szint mélysége texelben (alapból 2), csak `pom` mellett.
+//! - `frames N`, `fps F`: animált csempe: N képkocka egymás alatt az atlaszban (a téglalap az első), F kocka/s
+//!   (alapból 8). A shader az időből (`ChunkView::time`) választ kockát.
 //! - `emissive`: világít (anyag-atlasz A = erősség): ott a saját színe látszik, fénytől és árnyéktól függetlenül.
 //!
 //! A szöveg két lépésben dolgozódik fel: a `BlockFile` csak a szintaxis (ezt a textúraszerkesztő

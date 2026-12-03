@@ -1,0 +1,16 @@
+(
+    size: 16,
+    depth: 2.0,
+    shapes: [
+        (
+            name: "bőr",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 0.0)), (pos: (x: 16.0, y: 0.0)), (pos: (x: 16.0, y: 16.0)), (pos: (x: 0.0, y: 16.0))],
+            ],
+            color: Some((233, 190, 150, 255)),
+            depth: Some(0),
+            normal: Auto,
+        ),
+    ],
+)

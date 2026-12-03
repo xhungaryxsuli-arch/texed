@@ -1,21 +1,24 @@
 //! Chunk demó: dombos terep 16x3x16 chunkból.
 //! Nyilak, vagy bal/jobb egérgombbal húzás: nézelődés, WASD: mozgás, Space/Shift: fel/le, Ctrl: gyorsítás,
 //! F: blokk kiütése, G: blokk lerakása, [ / ]: idő vissza / előre, P: idő megállítása, - / +: lassabb /
-//! gyorsabb nap, N: a malacok bólintanak, B: árnyék ki/be, Esc: kilépés.
+//! gyorsabb nap, N: a malacok bólintanak, WASD: mozgás, Shift: futás, Space: ugrás / úszás fel, Ctrl vagy C: úszás le, egér: kamera, görgő: zoom, Tab: egér elengedése, F2: szabad kamera. V: fröccsenés a nézett vízfelszínen, X: részecske-bemutató, B: árnyék ki/be, Esc: kilépés.
 
 mod fps;
 mod pigs;
+mod player;
+mod water;
+mod worldgen;
 
 use bevy_app::{App, AppExit, Startup, Update};
 use bevy_ecs::prelude::*;
 use bevy_input::mouse::{MouseButton, MouseMotion};
 use bevy_input::{ButtonInput, keyboard::KeyCode};
-use bevy_math::{IVec3, Mat4, Vec2, Vec3, ivec3, proj, vec2, vec3, vec4};
+use bevy_math::{IVec3, Mat4, Vec2, Vec3, proj, vec2, vec3, vec4};
 use f::blocks;
 use f::engine::*;
 
 blocks! {
-    pub enum Blocks { Grass, Gravel, Stone, Cobble }
+    pub enum Blocks { Grass, Gravel, Stone, Cobble, Water, Dirt, Sand, Snow, Log, Leaves }
 }
 
 /// B: az árnyékok ki/be.
@@ -49,157 +52,28 @@ fn main() {
         .insert_resource(Camera { pos: vec3(0.0, 40.0, 0.0), yaw: 0.6, pitch: -0.35 })
         .insert_resource(DayCycle::default())
         .insert_resource(ShadowsOn::default())
-        .add_plugins((GraphicsPlugin, FrameLimiterPlugin, ChunksPlugin, EntityPlugin))
-        .add_systems(Startup, (setup, pigs::spawn, fps::setup).chain())
+        .add_plugins((GraphicsPlugin, FrameLimiterPlugin, ChunksPlugin, ChunkStreamPlugin, EntityPlugin, ParticlePlugin, PhysicsPlugin))
+        .init_resource::<player::PlayerInput>()
+        .init_resource::<player::Orbit>()
+        .init_resource::<player::FreeCam>()
+        .add_systems(PhysicsStep, (player::control, pigs::think).in_set(PhysicsSet::Control))
+        .add_systems(Startup, (setup, fps::setup).chain())
         .add_systems(
             Update,
-            (quit_on_escape, toggle_shadows, fly_camera, control_time, edit_blocks, pigs::update, report_loaded, fps::update, draw, fps::draw)
+            (
+                (quit_on_escape, toggle_shadows, player::stream_focus, player::spawn, pigs::spawn_around, pigs::despawn_far, player::input, player::resume_follow, fly_camera, player::events, player::animate, player::camera, water::sync_surfaces).chain(),
+                (water::underwater, water::throw_splash, water::particle_showcase, water::ambient_particles, control_time, edit_blocks, pigs::interact, pigs::animate, report_loaded, fps::update, draw, fps::draw).chain(),
+            )
                 .chain(),
         )
         .run();
 }
 
-/// A demó Prism- és BlockEntity-modelljei (a `ModelId` olcsó, `Copy`, így a generátor viheti).
-#[derive(Clone, Copy)]
-struct Props {
-    log: PrismId,
-    pole: PrismId,
-    slab_grass: PrismId,
-    slab_stone: PrismId,
-    workbench: ModelId,
-}
+/// A világ magja és a betöltési sugár (chunkban).
+const WORLD_SEED: u32 = 20_261_203;
+const VIEW_RADIUS: i32 = 9;
 
-impl Props {
-    fn find(blocks: &ChunkRenderer, entities: &EntityRenderer) -> Option<Self> {
-        let missing = |name: &str| eprintln!("[props] nincs `{name}` modell (assets/entities/{name}.ent)");
-        let prism = |name: &str| blocks.prism(name).or_else(|| {
-            missing(name);
-            None
-        });
-        Some(Self {
-            log: prism("log")?,
-            pole: prism("pole")?,
-            slab_grass: prism("slab_grass")?,
-            slab_stone: prism("slab_stone")?,
-            workbench: entities.model("workbench").or_else(|| {
-                missing("workbench");
-                None
-            })?,
-        })
-    }
-}
-
-/// Egy lerakott dolog világ-koordinátában (a játék dönti el, hova kerül).
-enum Placed {
-    /// A doboz legkisebb sarka.
-    Prism(PrismId, Vec3, Side),
-    Block(ModelId, IVec3),
-}
-
-/// A bemutató: kőlap, rajta lapok alul / középen / felül, rönkök mind a 6 irányban, vékony oszlopok
-/// szabad eltolással és két munkapad. Az origó a lap felszíne.
-fn showcase(p: &Props) -> (IVec3, IVec3, Vec<Placed>) {
-    let (x0, z0) = (4, 12);
-    let y = terrain_height((x0 + 4) as f32, (z0 + 5) as f32) + 4;
-    let mut out = Vec::new();
-    for (i, offset) in [0.0, 0.25, 0.5].into_iter().enumerate() {
-        let model = if i % 2 == 0 { p.slab_stone } else { p.slab_grass };
-        out.push(Placed::Prism(model, vec3((x0 + i as i32) as f32, y as f32 + offset, z0 as f32), Side::Top));
-    }
-    for (i, facing) in [Side::Top, Side::Bottom, Side::North, Side::South, Side::East, Side::West].into_iter().enumerate() {
-        out.push(Placed::Prism(p.log, vec3((x0 + i as i32) as f32, y as f32, (z0 + 3) as f32), facing));
-    }
-    for (ox, oz) in [(0.1, 0.1), (0.55, 0.2), (0.3, 0.6), (0.7, 0.75)] {
-        out.push(Placed::Prism(p.pole, vec3(x0 as f32 + ox, y as f32, (z0 + 6) as f32 + oz), Side::Top));
-    }
-    out.push(Placed::Block(p.workbench, ivec3(x0, y, z0 + 9)));
-    out.push(Placed::Block(p.workbench, ivec3(x0 + 2, y, z0 + 9)));
-    (ivec3(x0 - 1, y - 1, z0 - 1), ivec3(x0 + 6, y - 1, z0 + 10), out)
-}
-
-/// Egy világ-pozíció chunk-koordinátája és a chunkon belüli (float) helye.
-fn local_in(chunk: &Chunk, world: Vec3) -> Option<Vec3> {
-    let local = world - chunk.origin().as_vec3();
-    (local.cmpge(Vec3::ZERO).all() && local.cmplt(Vec3::splat(CHUNK_SIZE as f32)).all()).then_some(local)
-}
-
-/// Domborzat: fű a tetején, alatta kavics, mélyebben kő. Ahol a magasság törtrésze legalább fél,
-/// fél blokk magas fűlap simítja a lépcsőt; néhány helyen törzs (rönk-oszlop) áll.
-fn terrain(chunk: &mut Chunk, props: Option<Props>) {
-    let origin = chunk.origin();
-    for x in 0..CHUNK_SIZE {
-        for z in 0..CHUNK_SIZE {
-            let wx = (origin.x + x as i32) as f32;
-            let wz = (origin.z + z as i32) as f32;
-            let height = terrain_height(wx, wz);
-            for y in 0..CHUNK_SIZE {
-                let wy = origin.y + y as i32;
-                let block = if wy > height {
-                    continue;
-                } else if wy == height {
-                    Blocks::Grass
-                } else if wy > height - 4 {
-                    Blocks::Gravel
-                } else {
-                    Blocks::Stone
-                };
-                chunk.set(bevy_math::uvec3(x, y, z), block);
-            }
-            let Some(props) = props else { continue };
-            let frac = terrain_height_f(wx, wz) - height as f32;
-            let top = vec3(x as f32, (height + 1 - origin.y) as f32, z as f32);
-            if frac >= 0.5 {
-                if (0.0..CHUNK_SIZE as f32).contains(&top.y) {
-                    chunk.add_prism(props.slab_grass, top, Side::Top);
-                }
-            } else if ((wx as i32).wrapping_mul(73_856_093) ^ (wz as i32).wrapping_mul(19_349_663)).rem_euclid(397) == 0 {
-                for i in 0..5 {
-                    let at = top + Vec3::Y * i as f32;
-                    if (0.0..CHUNK_SIZE as f32).contains(&at.y) {
-                        chunk.add_prism(props.log, at, Side::Top);
-                    }
-                }
-            }
-        }
-    }
-    let Some(props) = props else { return };
-    let (min, max, items) = showcase(&props);
-    for wx in min.x..=max.x {
-        for wz in min.z..=max.z {
-            let (pos, local) = world_to_chunk(ivec3(wx, min.y, wz));
-            if pos == chunk.pos() {
-                chunk.set(local, Blocks::Stone);
-            }
-        }
-    }
-    for item in items {
-        match item {
-            Placed::Prism(model, at, facing) => {
-                if let Some(local) = local_in(chunk, at) {
-                    chunk.add_prism(model, local, facing);
-                }
-            }
-            Placed::Block(model, cell) => {
-                let (pos, local) = world_to_chunk(cell);
-                if pos == chunk.pos() {
-                    chunk.add_block_entity(model, local);
-                }
-            }
-        }
-    }
-}
-
-/// A domborzat magassága (a legfelső tömör blokk y-ja) egy oszlopban.
-fn terrain_height(wx: f32, wz: f32) -> i32 {
-    terrain_height_f(wx, wz) as i32
-}
-
-/// A domborzat pontos magassága; a törtrésze dönt a fél blokkos lapról.
-fn terrain_height_f(wx: f32, wz: f32) -> f32 {
-    12.0 + 9.0 * (wx * 0.045).sin() * (wz * 0.038).cos() + 4.0 * (wx * 0.11 + wz * 0.07).sin()
-}
-
-fn setup(mut commands: Commands, gfx: Res<Graphics>, assets: Res<Assets>, mut chunks: ResMut<Chunks>) {
+fn setup(mut commands: Commands, gfx: Res<Graphics>, assets: Res<Assets>) {
     let table = assets.load_blocks::<Blocks>("blocks.txt").unwrap_or_else(|e| panic!("{e}"));
     let textures = BlockTextures::new(&gfx, &table);
     let mut blocks = ChunkRenderer::new(
@@ -214,7 +88,7 @@ fn setup(mut commands: Commands, gfx: Res<Graphics>, assets: Res<Assets>, mut ch
         Ok(library) => {
             blocks.register_prisms(&table, &library);
             let entities = EntityRenderer::new(&gfx, &assets, &library, default());
-            let props = Props::find(&blocks, &entities);
+            let props = worldgen::Props::find(&blocks, &entities);
             commands.insert_resource(entities);
             props
         }
@@ -223,17 +97,32 @@ fn setup(mut commands: Commands, gfx: Res<Graphics>, assets: Res<Assets>, mut ch
             None
         }
     };
+    let mut physics = PhysicsWorld::new(&table);
+    physics.set_prism_sizes(blocks.prism_sizes());
+    physics.liquid_surface_drop = water::SURFACE_DROP;
+    player::physics_materials(&mut physics);
+    commands.insert_resource(physics);
     commands.insert_resource(blocks);
+    commands.insert_resource(ParticleRenderer::new(&gfx, &assets, &textures, &table, default()));
+    commands.insert_resource(SkyRenderer::new(&gfx, &assets));
+    commands.insert_resource(water::DemoTiles { water: table.tile_id("water"), cobble: table.tile_id("cobble"), grass: table.tile_id("grass_top"), heart: table.tile_id("heart") });
+    let mut water = WaterSurfaceRenderer::new(&gfx, &assets, &textures, &table, default());
+    water.set_material(WaterMaterial { tile: table.tile_id("water"), ..default() });
+    commands.insert_resource(water);
+    let mut effects = EffectRenderer::default();
+    effects.add(WaterEffect::new(&gfx, &assets));
+    commands.insert_resource(effects);
 
     gfx.state(State { depth: Some(DepthState::default()), cull: Cull::Back, ..default() });
 
-    for x in -8..8 {
-        for y in -1..2 {
-            for z in -8..8 {
-                chunks.load(ivec3(x, y, z), move |chunk| terrain(chunk, props));
-            }
-        }
-    }
+    // A világ: zajból generált, a játékos körül streamelt. A kezdő oszlop a szárazföldön van.
+    let world = std::sync::Arc::new(worldgen::WorldGen::new(WORLD_SEED, props));
+    let spawn = world.spawn();
+    let (generator, columns) = (world.clone(), world.clone());
+    let mut streamer = ChunkStreamer::new(VIEW_RADIUS, move |chunk| generator.generate(chunk), move |column| columns.column_chunks(column));
+    streamer.focus = vec3(spawn.x as f32 + 0.5, world.height(spawn.x, spawn.y) as f32, spawn.y as f32 + 0.5);
+    commands.insert_resource(streamer);
+    commands.insert_resource(worldgen::WorldRes(world));
 }
 
 fn toggle_shadows(keys: Res<ButtonInput<KeyCode>>, mut on: ResMut<ShadowsOn>) {
@@ -250,12 +139,16 @@ fn quit_on_escape(keys: Res<ButtonInput<KeyCode>>, mut exit: MessageWriter<AppEx
 }
 
 fn fly_camera(
+    free: Res<player::FreeCam>,
     mut cam: ResMut<Camera>,
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     mut motion: MessageReader<MouseMotion>,
     dt: Res<DeltaTime>,
 ) {
+    if !free.0 {
+        return;
+    }
     let dt = dt.0.as_secs_f32();
     let dragging = mouse.any_pressed([MouseButton::Left, MouseButton::Right]);
     let mut look = Vec2::ZERO;
@@ -297,23 +190,32 @@ fn fly_camera(
     cam.pos += dir.normalize_or_zero() * speed * dt;
 }
 
-/// F: a nézett blokk kiütése, G: blokk lerakása elé. Egyszerű sugárléptetés, 8 blokkig.
+/// F: a nézett blokk kiütése, G: blokk lerakása elé. Egyszerű sugárléptetés, 8 blokkig; a víz nem akadály
+/// (belelerakva fröccsen).
 fn edit_blocks(
     keys: Res<ButtonInput<KeyCode>>,
     cam: Res<Camera>,
+    gfx: Res<Graphics>,
     mut chunks: ResMut<Chunks>,
     mut renderer: ResMut<ChunkRenderer>,
+    mut water: ResMut<WaterSurfaceRenderer>,
+    mut particles: ResMut<ParticleRenderer>,
+    players: Query<&Body, With<player::Player>>,
+    mut seed: Local<u32>,
 ) {
     let (breaking, placing) = (keys.just_pressed(KeyCode::KeyF), keys.just_pressed(KeyCode::KeyG));
     if !breaking && !placing {
         return;
     }
+    // A sugár a karakter fejéből indul, a kamera nézési irányába.
     let forward = cam.forward();
+    let origin = player::aim_origin(&players, &cam);
     let mut last_air = None;
     let mut hit = None;
     for i in 0..160 {
-        let p = (cam.pos + forward * (i as f32 * 0.05)).floor().as_ivec3();
-        if chunks.block(p).is_air() {
+        let p = (origin + forward * (i as f32 * 0.05)).floor().as_ivec3();
+        let block = chunks.block(p);
+        if block.is_air() || block == Blocks::Water.into() {
             last_air = Some(p);
         } else {
             hit = Some(p);
@@ -326,7 +228,22 @@ fn edit_blocks(
         _ => None,
     };
     if let Some((world, block)) = target {
+        let into_water = water::is_water(&chunks, world);
         set_block(&mut chunks, &mut renderer, world, block);
+        // A víz felszíne a blokk chunkjától és az alatta lévőtől függ.
+        let (pos, _) = world_to_chunk(world);
+        for p in [pos, pos - IVec3::Y] {
+            if let Some(h) = chunks.at(p) {
+                water::refresh_chunk(&gfx, &chunks, &mut water, h);
+            }
+        }
+        if into_water && !block.is_air() {
+            if *seed == 0 {
+                *seed = 0x1234_5679;
+            }
+            let top = world.as_vec3() + Vec3::new(0.5, 0.875, 0.5);
+            water::splash(&mut particles, top, 1.0, &mut seed);
+        }
     }
 }
 
@@ -339,11 +256,36 @@ fn set_block(chunks: &mut Chunks, renderer: &mut ChunkRenderer, world: IVec3, bl
     renderer.set_dirty_around(chunks, world);
 }
 
-fn report_loaded(mut meshed: MessageReader<ChunkMeshLoaded>, chunks: Res<Chunks>, renderer: Res<ChunkRenderer>) {
-    if meshed.read().count() > 0 {
-        let (meshes, faces) = renderer.stats();
-        eprintln!("[chunks] betöltve: {}, mesh: {meshes}, face: {faces}", chunks.loaded());
+/// Ötmásodpercenként egy összefoglaló a világ állapotáról (chunkok, mesh, malacok, játékos).
+fn report_loaded(
+    chunks: Res<Chunks>,
+    renderer: Res<ChunkRenderer>,
+    pigs: Query<(), With<pigs::Pig>>,
+    players: Query<&Body, With<player::Player>>,
+    dt: Res<DeltaTime>,
+    mut since: Local<(f32, u32)>,
+) {
+    since.0 += dt.as_secs_f32();
+    since.1 += 1;
+    if since.0 < 5.0 {
+        return;
     }
+    let fps = since.1 as f32 / since.0;
+    *since = (0.0, 0);
+    let (meshes, faces) = renderer.stats();
+    let (pos, vel) = players.single().map_or((Vec3::ZERO, Vec3::ZERO), |b| (b.pos, b.vel));
+    eprintln!(
+        "[világ] {fps:.0} fps, chunk: {} (sorban {}), mesh: {meshes}, face: {faces}, malac: {}, játékos: {:.1} {:.1} {:.1} (sebesség {:.2} {:.2} {:.2})",
+        chunks.loaded(),
+        chunks.pending(),
+        pigs.iter().count(),
+        pos.x,
+        pos.y,
+        pos.z,
+        vel.x,
+        vel.y,
+        vel.z
+    );
 }
 
 fn draw(
@@ -352,8 +294,14 @@ fn draw(
     day: Res<DayCycle>,
     renderer: Res<ChunkRenderer>,
     entities: Option<Res<EntityRenderer>>,
+    sky_renderer: Res<SkyRenderer>,
+    water: Res<WaterSurfaceRenderer>,
+    particles: Res<ParticleRenderer>,
+    mut effects: ResMut<EffectRenderer>,
     mut shadows: ResMut<ShadowRenderer>,
     shadows_on: Res<ShadowsOn>,
+    time: Res<Time>,
+    dt: Res<DeltaTime>,
 ) {
     let sky = day.sky();
     let lighting = day.lighting();
@@ -368,19 +316,29 @@ fn draw(
         });
     }
 
-    gfx.clear(Clear { color: Some(sky.extend(1.0)), ..default() });
     let size = gfx.size().as_vec2();
     let projection = proj::perspective(70f32.to_radians(), size.x / size.y.max(1.0), 0.1, 1000.0);
+    let view_proj = projection * look_to(cam.pos, cam.forward(), Vec3::Y);
     let view = ChunkView {
-        view_proj: projection * look_to(cam.pos, cam.forward(), Vec3::Y),
+        view_proj,
         camera: cam.pos,
         lighting,
         shadow: if shadows_on.0 { shadows.map() } else { None },
+        time: time.elapsed_secs(),
     };
-    renderer.draw(&gfx, &view);
-    if let Some(e) = entities {
-        e.draw(&gfx, &view);
-    }
+    // A jelenet: ha van aktív effekt (víz alatt), offscreen, különben közvetlenül a képernyőre.
+    effects.scene(&gfx, |gfx| {
+        gfx.clear(Clear { color: Some(sky.extend(1.0)), ..default() });
+        sky_renderer.draw(gfx, view_proj, cam.pos, &day.sky_params(), time.elapsed_secs());
+        renderer.draw(gfx, &view);
+        if let Some(e) = entities {
+            e.draw(gfx, &view);
+        }
+        // Az átlátszók a végén: előbb a víz, utána a részecskék.
+        water.draw(gfx, &view, time.elapsed_secs());
+        particles.draw(gfx, &ParticleView::new(view_proj, cam.forward()).lit(lighting));
+    });
+    effects.finish(&gfx, &EffectView { view_proj, camera: cam.pos, near: 0.1, far: 1000.0 }, dt.as_secs_f32());
 }
 
 /// Napszak: a játék dolga, az engine csak a kész fényeket és az árnyék irányát kapja.
@@ -418,6 +376,28 @@ impl DayCycle {
         } else {
             let moon = -sun;
             Lighting { sun_dir: moon, sun_color: vec3(0.16, 0.2, 0.32) * smoothstep(0.0, 0.15, moon.y), ambient: ambient(day) }
+        }
+    }
+
+    /// Az égbolt paraméterei a napszakból: a horizont színe a régi egyszínű égé, a zenit mélyebb,
+    /// éjjel csillagok és a hold, nappal felhők.
+    fn sky_params(&self) -> Sky {
+        let horizon = self.sky();
+        let sun = self.sun_dir();
+        let day = smoothstep(-0.1, 0.25, sun.y);
+        let zenith = vec3(0.01, 0.015, 0.05).lerp(vec3(0.18, 0.38, 0.8), day).lerp(horizon * 0.8, 0.0);
+        let sun_color = vec3(1.0, 0.55, 0.3).lerp(vec3(1.0, 0.95, 0.8), smoothstep(0.0, 0.4, sun.y));
+        Sky {
+            zenith,
+            horizon,
+            ground: horizon * 0.7,
+            sun_dir: sun,
+            sun_color: sun_color * smoothstep(-0.12, 0.0, sun.y),
+            moon_dir: -sun,
+            moon_color: vec3(0.8, 0.85, 1.0) * smoothstep(-0.12, 0.0, -sun.y),
+            stars: 1.0 - smoothstep(-0.15, 0.1, sun.y),
+            cloud_color: vec3(0.35, 0.37, 0.45).lerp(vec3(1.0, 0.98, 0.95), day).lerp(vec3(1.0, 0.7, 0.55), smoothstep(0.0, 0.3, 0.3 - sun.y.abs()) * day),
+            ..default()
         }
     }
 

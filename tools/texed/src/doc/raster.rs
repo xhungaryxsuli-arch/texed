@@ -168,7 +168,7 @@ mod tests {
     use egui::Rect;
 
     fn tex_with(shapes: Vec<Shape>) -> Texture {
-        Texture { size: [8, 8], depth: 2.0, shapes }
+        Texture { size: [8, 8], depth: 2.0, shapes, animation: None }
     }
 
     #[test]

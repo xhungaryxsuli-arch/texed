@@ -71,7 +71,10 @@ fn textures(app: &mut App, ui: &mut egui::Ui) {
     let mut tex_action: Option<(usize, bool)> = None;
     egui::ScrollArea::vertical().id_salt("textures").show(ui, |ui| {
         for (i, entry) in app.project.content.textures.iter().enumerate() {
-            let label = format!("{}   {}×{}", entry.name, entry.tex.size[0], entry.tex.size[1]);
+            let label = match &entry.tex.animation {
+                Some(a) => format!("{}   {}×{}  ▶ {} kocka", entry.name, entry.tex.size[0], entry.tex.size[1], a.frames()),
+                None => format!("{}   {}×{}", entry.name, entry.tex.size[0], entry.tex.size[1]),
+            };
             let r = ui.selectable_label(app.current == Some(i), label);
             if r.clicked() {
                 clicked = Some(i);
@@ -221,7 +224,7 @@ fn blocks(app: &mut App, ui: &mut egui::Ui) {
         let name = app.sidebar.new_block.trim().to_string();
         let free = !name.is_empty() && !app.project.content.blocks.iter().any(|b| b.name == name);
         if ui.add_enabled(free, egui::Button::new("+ Blokk")).clicked() {
-            app.project.content.blocks.push(Block { name, sides: std::array::from_fn(|_| first.clone()) });
+            app.project.content.blocks.push(Block { name, sides: std::array::from_fn(|_| first.clone()), liquid: false, transparent: false });
             app.sidebar.new_block.clear();
         }
     });
@@ -234,7 +237,7 @@ fn blocks(app: &mut App, ui: &mut egui::Ui) {
         .collect();
     if !missing.is_empty() && ui.button(format!("Hiányzók az enumból ({})", missing.len())).clicked() {
         for name in missing {
-            app.project.content.blocks.push(Block { name, sides: std::array::from_fn(|_| first.clone()) });
+            app.project.content.blocks.push(Block { name, sides: std::array::from_fn(|_| first.clone()), liquid: false, transparent: false });
         }
     }
     if !app.project.enum_names.is_empty() {
@@ -259,6 +262,8 @@ fn blocks(app: &mut App, ui: &mut egui::Ui) {
                 for side in Side::ALL {
                     texture_combo(ui, (side.letter(), bi), side_name(side), &mut block.sides[side as usize], &names);
                 }
+                ui.checkbox(&mut block.transparent, "Átlátszó").on_hover_text("Kivágott (alfa) csempe, pl. lomb: nem takarja a szomszédos oldalakat, de tömör");
+                ui.checkbox(&mut block.liquid, "Folyadék").on_hover_text("Nem tömör, nem kerül a chunk meshbe (víz): a lapjait a játék rajzoltatja");
                 ui.horizontal(|ui| {
                     if ui.small_button("Előnézet").clicked() {
                         preview = Some(bi);

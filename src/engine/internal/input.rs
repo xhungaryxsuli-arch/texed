@@ -7,6 +7,9 @@ use glfw::Key as K;
 #[derive(Resource, Default, Clone, Copy, Debug)]
 pub struct Cursor {
     pub position: Vec2,
+    /// `true`: az egér az ablakhoz zárva és rejtve, a mozgása végtelen (`MouseMotion`), pl. kamera-forgatáshoz.
+    /// A kért állapotot az ablak a következő eseményfeldolgozáskor alkalmazza.
+    pub grabbed: bool,
 }
 
 /// Szöveges bevitel (a billentyűzetkiosztást és a módosítókat már figyelembe véve).

@@ -10,7 +10,7 @@
 //! }
 //!
 //! fn draw(gfx: Res<Graphics>, renderer: Res<ChunkRenderer>) {
-//!     renderer.draw(&gfx, &ChunkView { view_proj, camera, lighting, shadow: None });
+//!     renderer.draw(&gfx, &ChunkView { view_proj, camera, lighting, shadow: None, time });
 //! }
 //! ```
 //!
@@ -92,6 +92,8 @@ pub struct ChunkView<'a> {
     pub lighting: Lighting,
     /// A napfény árnyéktérképe (`ShadowRenderer::map`); `None`: nincs árnyék.
     pub shadow: Option<&'a ShadowMap>,
+    /// Az idő másodpercben (animált csempékhez).
+    pub time: f32,
 }
 
 /// A chunk mesh-e (újra)épült.
@@ -149,6 +151,8 @@ pub struct ChunkRenderer {
     textures: BlockTextures,
     /// `BlockId` szerint: a 6 oldal csempéje (a `BlockTable`-ből másolva).
     block_tiles: Vec<[TileId; 6]>,
+    /// `BlockId` szerint a jelzők (`mesh::LIQUID`, `mesh::TRANSPARENT`).
+    block_flags: Vec<u8>,
     ambient_occlusion: bool,
     meshes: HashMap<ChunkHandle, Mesh>,
     dirty: HashSet<ChunkHandle>,
@@ -214,6 +218,12 @@ impl ChunkRenderer {
             revision: 0,
             textures: textures.clone(),
             block_tiles,
+            block_flags: (0..table.block_count())
+                .map(|i| {
+                    let b = BlockId(i as u16);
+                    (table.is_liquid(b) as u8) * mesh::LIQUID | (table.is_transparent(b) as u8) * mesh::TRANSPARENT
+                })
+                .collect(),
             ambient_occlusion: desc.ambient_occlusion,
             meshes: HashMap::new(),
             dirty: HashSet::new(),
@@ -226,6 +236,11 @@ impl ChunkRenderer {
     pub fn register_prisms(&mut self, table: &BlockTable, library: &super::entity::EntityLibrary) {
         self.prism_defs = prism::load_defs(table, library);
         self.revision += 1;
+    }
+
+    /// A regisztrált Prismek méretei blokkban, `PrismId` szerint (a fizikának, `PhysicsWorld::set_prism_sizes`).
+    pub fn prism_sizes(&self) -> Vec<Vec3> {
+        self.prism_defs.iter().map(|d| d.size).collect()
     }
 
     /// Egy regisztrált Prism azonosítója név szerint (a fájlnév kiterjesztés nélkül).
@@ -310,6 +325,7 @@ impl ChunkRenderer {
     fn bind_view(&self, shader: &Shader, view: &ChunkView) {
         let light = view.lighting;
         shader.uniform("view_proj", view.view_proj);
+        shader.uniform("time", view.time);
         shader.uniform("camera", view.camera);
         shader.uniform("sun_dir", light.sun_dir.normalize_or_zero());
         shader.uniform("sun_color", light.sun_color);
@@ -366,13 +382,14 @@ impl ChunkRenderer {
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
         let per_thread = dirty.len().div_ceil(threads).max(1);
         let block_tiles = &self.block_tiles;
+        let flags = &self.block_flags;
         let prism_defs = &self.prism_defs;
         let ao = self.ambient_occlusion;
         std::thread::scope(|scope| {
             for (jobs, out) in dirty.chunks(per_thread).zip(built.chunks_mut(per_thread)) {
                 scope.spawn(move || {
                     for ((_, chunk), faces) in jobs.iter().zip(out) {
-                        *faces = (build_faces(chunks, chunk, block_tiles, ao), build_prism_faces(chunks, chunk, prism_defs));
+                        *faces = (build_faces(chunks, chunk, block_tiles, flags, ao), build_prism_faces(chunks, chunk, prism_defs, flags));
                     }
                 });
             }

@@ -35,6 +35,7 @@ pub struct Window {
     pub window: glfw::PWindow,
     events: GlfwReceiver<(f64, WindowEvent)>,
     last_cursor: Option<Vec2>,
+    grabbed: bool,
 }
 
 impl Window {
@@ -49,7 +50,7 @@ impl Window {
             .create_window(desc.size.x, desc.size.y, &desc.title, WindowMode::Windowed)
             .ok_or("Nem sikerült létrehozni az ablakot")?;
         window.set_all_polling(true);
-        Ok(Self { glfw, window, events, last_cursor: None })
+        Ok(Self { glfw, window, events, last_cursor: None, grabbed: false })
     }
 
     pub fn framebuffer_size(&self) -> (u32, u32) {
@@ -61,6 +62,13 @@ impl Window {
     pub fn pump(&mut self, world: &mut World) {
         self.glfw.poll_events();
         let window_entity = Entity::PLACEHOLDER;
+        // Az egér rögzítése / elengedése a `Cursor::grabbed` szerint (a mozgás-különbség újrakezdődik).
+        let grab = world.resource::<Cursor>().grabbed;
+        if grab != self.grabbed {
+            self.grabbed = grab;
+            self.window.set_cursor_mode(if grab { glfw::CursorMode::Disabled } else { glfw::CursorMode::Normal });
+            self.last_cursor = None;
+        }
 
         for (_, event) in glfw::flush_messages(&self.events) {
             match event {

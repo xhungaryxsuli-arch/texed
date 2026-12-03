@@ -17,7 +17,8 @@ pub struct GpuTile {
     pub levels: u32,
     /// `GpuTile::NORMAL`: van normal mapje, `GpuTile::EMISSIVE`: világít.
     pub flags: u32,
-    pub _pad: u32,
+    /// Animáció: `frames | round(fps * 16) << 8` (0: nem animált).
+    pub anim: u32,
 }
 
 impl GpuTile {
@@ -37,7 +38,11 @@ impl GpuTile {
             level_depth,
             levels,
             flags: if material.normal { Self::NORMAL } else { 0 } | if material.emissive { Self::EMISSIVE } else { 0 },
-            _pad: 0,
+            anim: if material.is_animated() {
+                material.frames.min(255) | ((material.fps * 16.0).round() as u32).min(0xff_ffff) << 8
+            } else {
+                0
+            },
         }
     }
 }
@@ -89,7 +94,7 @@ mod tests {
     fn gpu_tile_layout_and_depth() {
         assert_eq!(std::mem::size_of::<GpuTile>(), 32);
         let rect = TileRect { min: UVec2::new(64, 0), max: UVec2::new(127, 63) };
-        let t = GpuTile::new(rect, TileMaterial { normal: true, pom: Some(Pom { levels: 4, depth: 2.0 }), emissive: true });
+        let t = GpuTile::new(rect, TileMaterial { normal: true, pom: Some(Pom { levels: 4, depth: 2.0 }), emissive: true, ..Default::default() });
         assert_eq!((t.min, t.size, t.levels, t.flags), ([64, 0], [64, 64], 4, GpuTile::NORMAL | GpuTile::EMISSIVE));
         assert!((t.level_depth - 2.0 / 64.0).abs() < 1e-6);
         let plain = GpuTile::new(rect, TileMaterial::default());

@@ -479,6 +479,90 @@ impl Texture {
         })))
     }
 
+    /// Mintavételezhető mélységi kép (D32_SFLOAT) render targethez. Nyugalmi állapotban
+    /// `SHADER_READ_ONLY`; a shaderben `texture_2d<f32>`-ként, `textureLoad(.., 0).r`-rel olvasható.
+    pub(super) fn create_depth(dev: &Arc<Device>, size: UVec2) -> Result<Self> {
+        let (w, h) = (size.x.max(1), size.y.max(1));
+        let format = crate::engine::internal::attachment::DEPTH_FORMAT;
+        let props = unsafe { dev.instance.get_physical_device_format_properties(dev.physical, format) };
+        if !props.optimal_tiling_features.contains(vk::FormatFeatureFlags::SAMPLED_IMAGE | vk::FormatFeatureFlags::DEPTH_STENCIL_ATTACHMENT) {
+            return Err("A GPU nem tud D32_SFLOAT mélységet mintavételezni".into());
+        }
+        let d = &dev.device;
+        let image = unsafe {
+            d.create_image(
+                &vk::ImageCreateInfo::default()
+                    .image_type(vk::ImageType::TYPE_2D)
+                    .format(format)
+                    .extent(vk::Extent3D { width: w, height: h, depth: 1 })
+                    .mip_levels(1)
+                    .array_layers(1)
+                    .samples(vk::SampleCountFlags::TYPE_1)
+                    .tiling(vk::ImageTiling::OPTIMAL)
+                    .usage(vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT)
+                    .sharing_mode(vk::SharingMode::EXCLUSIVE)
+                    .initial_layout(vk::ImageLayout::UNDEFINED),
+                None,
+            )?
+        };
+        let requirements = unsafe { d.get_image_memory_requirements(image) };
+        let allocation = dev.allocator.lock().unwrap().as_mut().unwrap().allocate(&AllocationCreateDesc {
+            name: "sampled depth",
+            requirements,
+            location: MemoryLocation::GpuOnly,
+            linear: false,
+            allocation_scheme: AllocationScheme::GpuAllocatorManaged,
+        })?;
+        unsafe { d.bind_image_memory(image, allocation.memory(), allocation.offset())? };
+        let depth_range = vk::ImageSubresourceRange {
+            aspect_mask: vk::ImageAspectFlags::DEPTH,
+            base_mip_level: 0,
+            level_count: 1,
+            base_array_layer: 0,
+            layer_count: 1,
+        };
+        let view = unsafe {
+            d.create_image_view(
+                &vk::ImageViewCreateInfo::default()
+                    .image(image)
+                    .view_type(vk::ImageViewType::TYPE_2D)
+                    .format(format)
+                    .subresource_range(depth_range),
+                None,
+            )?
+        };
+        let sampler = unsafe {
+            d.create_sampler(
+                &vk::SamplerCreateInfo::default()
+                    .mag_filter(vk::Filter::NEAREST)
+                    .min_filter(vk::Filter::NEAREST)
+                    .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+                    .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+                    .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE),
+                None,
+            )?
+        };
+        dev.one_time_submit(|cmd| unsafe {
+            let barriers = [vk::ImageMemoryBarrier2::default()
+                .old_layout(vk::ImageLayout::UNDEFINED)
+                .new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+                .dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)
+                .dst_access_mask(vk::AccessFlags2::SHADER_SAMPLED_READ)
+                .image(image)
+                .subresource_range(depth_range)];
+            d.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&barriers));
+        })?;
+        Ok(Self(Arc::new(TextureInner {
+            dev: dev.clone(),
+            image,
+            view,
+            sampler,
+            allocation: Some(allocation),
+            size: UVec2::new(w, h),
+            format,
+        })))
+    }
+
     pub fn size(&self) -> UVec2 {
         self.0.size
     }

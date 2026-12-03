@@ -151,6 +151,18 @@ impl Shape {
         }
     }
 
+    /// Forgatás az `origin` körül `degrees` fokkal (a kép koordinátáiban: y lefelé, így pozitív = az óramutató
+    /// járásával megegyező). A fogantyúk is forognak.
+    pub fn rotate(&mut self, origin: Pos2, degrees: f32) {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let turn = |v: Vec2| vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
+        for node in self.contours.iter_mut().flatten() {
+            node.pos = origin + turn(node.pos - origin);
+            node.cin = turn(node.cin);
+            node.cout = turn(node.cout);
+        }
+    }
+
     /// Nyújtás az `origin` körül tengelyenként `factor`-ral (negatív: tükrözés).
     pub fn scale(&mut self, origin: Pos2, factor: Vec2) {
         for node in self.contours.iter_mut().flatten() {

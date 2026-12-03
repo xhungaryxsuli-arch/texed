@@ -31,6 +31,21 @@ pub struct TileMaterial {
     pub pom: Option<Pom>,
     /// Világító részei vannak (anyag-atlasz A = erősség): ott a saját színe látszik, fénytől függetlenül.
     pub emissive: bool,
+    /// Animált csempe: ennyi képkocka, függőlegesen egymás alatt az atlaszban (a `rect` az első).
+    /// 0 vagy 1: nem animált.
+    pub frames: u32,
+    /// Másodpercenként hány képkocka (animált csempénél).
+    pub fps: f32,
+}
+
+impl TileMaterial {
+    /// Az alapértelmezett képkocka-sebesség.
+    pub const DEFAULT_FPS: f32 = 8.0;
+    pub const MAX_FRAMES: u32 = 255;
+
+    pub fn is_animated(&self) -> bool {
+        self.frames > 1
+    }
 }
 
 /// Parallax occlusion mapping: a mélység szintekre bontva, lépcsőzetesen.
@@ -52,6 +67,12 @@ pub struct BlockDef {
     pub name: String,
     /// Oldalanként a csempe neve, `Side` szerint indexelve.
     pub sides: [String; 6],
+    /// `| liquid`: folyadék (víz): nem tömör, nem takar, nem kerül a chunk meshbe; a lapjait a
+    /// játék adja a `WaterSurfaceRenderer`-nek.
+    pub liquid: bool,
+    /// `| transparent`: kivágott (alfa-átlátszó) csempe, pl. lomb: nem takarja a szomszédos oldalakat, de
+    /// tömör az ütközésnek; két azonos átlátszó blokk között nincs oldal.
+    pub transparent: bool,
     pub line: usize,
 }
 
@@ -106,8 +127,8 @@ impl BlockFile {
             let result = match section {
                 Section::None => Err("`tiles:` vagy `blocks:` szekción kívül".to_string()),
                 Section::Tiles => parse_tile(key, rest, line).map(|t| file.tiles.push(t)),
-                Section::Blocks => parse_sides(rest)
-                    .map(|sides| file.blocks.push(BlockDef { name: key.to_string(), sides, line }))
+                Section::Blocks => parse_block(rest)
+                    .map(|(sides, liquid, transparent)| file.blocks.push(BlockDef { name: key.to_string(), sides, liquid, transparent, line }))
                     .map_err(|e| format!("`{key}`: {e}")),
             };
             if let Err(e) = result {
@@ -148,12 +169,19 @@ impl BlockFile {
             if t.material.emissive {
                 out += ", emissive";
             }
+            if t.material.is_animated() {
+                out += &format!(", frames {}", t.material.frames);
+                if t.material.fps != TileMaterial::DEFAULT_FPS {
+                    out += &format!(", fps {}", t.material.fps);
+                }
+            }
             out += "\n";
         }
         out += "\nblocks:\n";
         let width = self.blocks.iter().map(|b| b.name.len()).max().unwrap_or(0) + 1;
         for b in &self.blocks {
-            out += &format!("{:width$} {}\n", format!("{}:", b.name), write_sides(&b.sides));
+            let flags = format!("{}{}", if b.liquid { " | liquid" } else { "" }, if b.transparent { " | transparent" } else { "" });
+            out += &format!("{:width$} {}{flags}\n", format!("{}:", b.name), write_sides(&b.sides));
         }
         out
     }
@@ -170,7 +198,7 @@ fn parse_header(rest: &str) -> Result<(String, Option<String>), String> {
     }
 }
 
-/// `x1, y1, x2, y2` és utána az anyag: `normal`, `pom N`, `depth D`, `emissive`.
+/// `x1, y1, x2, y2` és utána az anyag: `normal`, `pom N`, `depth D`, `emissive`, `frames N`, `fps F`.
 fn parse_tile(name: &str, rest: &str, line: usize) -> Result<TileDef, String> {
     let parts: Vec<&str> = rest.split(',').map(str::trim).collect();
     let nums: Vec<u32> = parts.iter().take(4).filter_map(|s| s.parse().ok()).collect();
@@ -183,11 +211,20 @@ fn parse_tile(name: &str, rest: &str, line: usize) -> Result<TileDef, String> {
 
     let mut material = TileMaterial::default();
     let mut depth = None;
+    let mut fps = None;
     for part in &parts[4..] {
         let mut words = part.split_whitespace();
         match (words.next(), words.next(), words.next()) {
             (Some("normal"), None, _) => material.normal = true,
             (Some("emissive"), None, _) => material.emissive = true,
+            (Some("frames"), Some(n), None) => match n.parse::<u32>() {
+                Ok(frames @ 2..=TileMaterial::MAX_FRAMES) => material.frames = frames,
+                _ => return Err(format!("`{name}`: a `frames` után 2..={} kell", TileMaterial::MAX_FRAMES)),
+            },
+            (Some("fps"), Some(f), None) => match f.parse::<f32>() {
+                Ok(f) if f > 0.0 && f <= 1000.0 => fps = Some(f),
+                _ => return Err(format!("`{name}`: az `fps` után pozitív szám kell")),
+            },
             (Some("pom"), Some(n), None) => match n.parse::<u8>() {
                 Ok(levels @ 1..=Pom::MAX_LEVELS) => {
                     material.pom = Some(Pom { levels, depth: Pom::DEFAULT_DEPTH })
@@ -198,7 +235,7 @@ fn parse_tile(name: &str, rest: &str, line: usize) -> Result<TileDef, String> {
                 Ok(d) if d > 0.0 && d.is_finite() => depth = Some(d),
                 _ => return Err(format!("`{name}`: a `depth` után pozitív szám kell (texel)")),
             },
-            _ => return Err(format!("`{name}`: ismeretlen anyag: `{part}` (normal, pom N, depth D, emissive)")),
+            _ => return Err(format!("`{name}`: ismeretlen anyag: `{part}` (normal, pom N, depth D, emissive, frames N, fps F)")),
         }
     }
     match (&mut material.pom, depth) {
@@ -206,8 +243,30 @@ fn parse_tile(name: &str, rest: &str, line: usize) -> Result<TileDef, String> {
         (None, Some(_)) => return Err(format!("`{name}`: a `depth` csak `pom` mellett értelmes")),
         _ => {}
     }
+    match (material.is_animated(), fps) {
+        (true, f) => material.fps = f.unwrap_or(TileMaterial::DEFAULT_FPS),
+        (false, Some(_)) => return Err(format!("`{name}`: az `fps` csak `frames` mellett értelmes")),
+        (false, None) => {}
+    }
     let rect = TileRect { min: UVec2::new(x1, y1), max: UVec2::new(x2, y2) };
     Ok(TileDef { name: name.to_string(), rect, material, line })
+}
+
+/// Egy blokk sora: az oldalak, utána opcionálisan `| liquid`, `| transparent` (jelzők `|`-lal elválasztva).
+fn parse_block(rest: &str) -> Result<([String; 6], bool, bool), String> {
+    let (sides, flags) = match rest.split_once('|') {
+        Some((sides, flags)) => (sides, flags),
+        None => (rest, ""),
+    };
+    let (mut liquid, mut transparent) = (false, false);
+    for flag in flags.split(|c: char| c == '|' || c == ',').map(str::trim).filter(|f| !f.is_empty()) {
+        match flag {
+            "liquid" => liquid = true,
+            "transparent" => transparent = true,
+            other => return Err(format!("ismeretlen jelző: `{other}` (van: liquid, transparent)")),
+        }
+    }
+    Ok((parse_sides(sides)?, liquid, transparent))
 }
 
 /// `grass` vagy `t: grass_top, nsew: grass_side, b: dirt`.
@@ -264,6 +323,28 @@ fn write_sides(sides: &[String; 6]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn animated_tiles_round_trip() {
+        let text = "tiles: a\nwater: 0, 0, 3, 3, frames 4, fps 6\nlava: 4, 0, 7, 3, frames 3\nstone: 8, 0, 11, 3\nblocks:\nX: water\n";
+        let file = super::BlockFile::parse(text).unwrap();
+        assert_eq!((file.tiles[0].material.frames, file.tiles[0].material.fps), (4, 6.0));
+        assert_eq!((file.tiles[1].material.frames, file.tiles[1].material.fps), (3, super::TileMaterial::DEFAULT_FPS));
+        assert!(!file.tiles[2].material.is_animated());
+        let again = super::BlockFile::parse(&file.write("h")).unwrap();
+        assert_eq!(again.tiles[0].material, file.tiles[0].material);
+        assert!(super::BlockFile::parse("tiles: a\nw: 0, 0, 3, 3, fps 4\nblocks:\n").is_err());
+    }
+
+    #[test]
+    fn liquid_flag_round_trips() {
+        let text = "tiles: a\nwater: 0, 0, 3, 3\nblocks:\nWater: water | liquid\nStone: water\n";
+        let file = super::BlockFile::parse(text).unwrap();
+        assert!(file.blocks[0].liquid && !file.blocks[1].liquid);
+        let again = super::BlockFile::parse(&file.write("h")).unwrap();
+        assert!(again.blocks[0].liquid && !again.blocks[1].liquid);
+        assert!(super::BlockFile::parse("tiles: a\nblocks:\nX: w | gas\n").unwrap_err()[0].contains("jelző"));
+    }
+
     use super::*;
 
     const TEXT: &str = "
@@ -283,9 +364,9 @@ mod tests {
         assert_eq!(file.atlas, "blocks");
         assert_eq!(file.material.as_deref(), Some("blocks_mat"));
         assert_eq!(file.tiles.len(), 3);
-        assert_eq!(file.tiles[0].material, TileMaterial { normal: true, pom: None, emissive: false });
+        assert_eq!(file.tiles[0].material, TileMaterial { normal: true, pom: None, emissive: false, ..Default::default() });
         assert_eq!(file.tiles[1].material.pom, Some(Pom { levels: 3, depth: 1.5 }));
-        assert_eq!(file.tiles[2].material, TileMaterial { normal: false, pom: Some(Pom { levels: 5, depth: 2.0 }), emissive: true });
+        assert_eq!(file.tiles[2].material, TileMaterial { normal: false, pom: Some(Pom { levels: 5, depth: 2.0 }), emissive: true, ..Default::default() });
         assert_eq!(file.tiles[1].rect.size(), UVec2::new(64, 64));
         assert_eq!(file.blocks[0].sides[Side::Top as usize], "top");
         assert_eq!(file.blocks[0].sides[Side::Bottom as usize], "flat");

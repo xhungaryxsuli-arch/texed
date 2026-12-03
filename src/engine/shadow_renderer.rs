@@ -140,6 +140,7 @@ impl ShadowRenderer {
                     size: UVec2::splat(desc.size),
                     format: Format::R32Float,
                     depth: true,
+                    sample_depth: false,
                     filter: Filter::Nearest,
                     wrap: Wrap::Clamp,
                 }),

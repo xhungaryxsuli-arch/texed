@@ -45,7 +45,7 @@ impl Xform {
     }
 }
 
-type CacheKey = (usize, u64, ViewMode, bool);
+type CacheKey = (usize, u64, ViewMode, bool, Option<u32>);
 
 pub struct Canvas {
     pub mode: ViewMode,
@@ -131,8 +131,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     painter.rect_stroke(doc_rect, 0.0, Stroke::new(1.0, Color32::from_gray(140)), egui::StrokeKind::Outside);
 
-    tools::interact(app, &response, x);
-    tools::paint_overlay(app, &painter, x, response.hover_pos());
+    let previewing = app.anim.preview && app.project.content.textures[index].tex.animation.is_some();
+    if previewing {
+        painter.text(rect.left_top() + vec2(8.0, 8.0), egui::Align2::LEFT_TOP, format!("animáció előnézet · {:.2} s (csak olvasható)", app.anim.time), egui::FontId::proportional(13.0), Color32::from_rgb(255, 170, 100));
+    } else {
+        tools::interact(app, &response, x);
+        tools::paint_overlay(app, &painter, x, response.hover_pos());
+    }
 
     if let Some(hover) = response.hover_pos() {
         let p = x.to_doc(hover);
@@ -142,14 +147,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 
 /// A szerkesztett textúra képe a nézet szerint; csak változáskor számolódik újra.
 fn cached_texture(app: &mut App, ctx: &egui::Context, index: usize) -> TextureHandle {
-    let key = (index, app.revision, app.canvas.mode, app.canvas.smooth);
+    let animated = app.project.content.textures[index].tex.animation.is_some();
+    let key = (index, app.revision, app.canvas.mode, app.canvas.smooth, app.anim.cache_key(animated));
     if let Some((cached, texture)) = &app.canvas.cache
         && *cached == key
     {
         return texture.clone();
     }
     let scale = if app.canvas.smooth { SMOOTH_SCALE } else { 1 };
-    let maps = rasterize(&app.project.content.textures[index].tex, scale);
+    let tex = &app.project.content.textures[index].tex;
+    let maps = if key.4.is_some() { rasterize(&tex.posed(app.anim.time), scale) } else { rasterize(tex, scale) };
     let image = ColorImage::from_rgba_unmultiplied([maps.width as usize, maps.height as usize], &view_pixels(&maps, app.canvas.mode));
     let texture = ctx.load_texture("canvas", image, TextureOptions::NEAREST);
     app.canvas.cache = Some((key, texture.clone()));

@@ -464,7 +464,7 @@ impl Renderer {
 
     fn pass_depth_format(&self) -> vk::Format {
         match &self.active {
-            Some(rt) if rt.0.depth.is_none() => vk::Format::UNDEFINED,
+            Some(rt) if rt.0.depth.is_none() && rt.0.depth_tex.is_none() => vk::Format::UNDEFINED,
             _ => DEPTH_FORMAT,
         }
     }
@@ -711,6 +711,18 @@ impl Renderer {
         unsafe {
             d.cmd_end_rendering(cmd);
             if let Open::Target(rt) = open {
+                if let Some(depth) = &rt.0.depth_tex {
+                    let barriers = [vk::ImageMemoryBarrier2::default()
+                        .old_layout(vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL)
+                        .new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+                        .src_stage_mask(vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS)
+                        .src_access_mask(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE)
+                        .dst_stage_mask(vk::PipelineStageFlags2::VERTEX_SHADER | vk::PipelineStageFlags2::FRAGMENT_SHADER)
+                        .dst_access_mask(vk::AccessFlags2::SHADER_SAMPLED_READ)
+                        .image(depth.0.image)
+                        .subresource_range(depth_range())];
+                    d.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&barriers));
+                }
                 image_barrier(
                     d,
                     cmd,
@@ -818,7 +830,24 @@ impl Renderer {
                     color_op = if clear_color.is_some() { vk::AttachmentLoadOp::CLEAR } else { vk::AttachmentLoadOp::LOAD };
                     color_value = clear_color.unwrap_or([0.0; 4]);
 
-                    if let Some(depth) = &rt.0.depth {
+                    if let Some(depth) = &rt.0.depth_tex {
+                        // Mintavételezhető mélység: nyugalmi állapota SHADER_READ_ONLY; törléskor a tartalma eldobható.
+                        let first = !rt.0.depth_used.swap(true, std::sync::atomic::Ordering::Relaxed);
+                        let clear = first || clear_depth.is_some();
+                        let stages = vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS;
+                        let barriers = [vk::ImageMemoryBarrier2::default()
+                            .old_layout(if clear { vk::ImageLayout::UNDEFINED } else { vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL })
+                            .new_layout(vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL)
+                            .src_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)
+                            .src_access_mask(vk::AccessFlags2::NONE)
+                            .dst_stage_mask(stages)
+                            .dst_access_mask(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE)
+                            .image(depth.0.image)
+                            .subresource_range(depth_range())];
+                        d.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().image_memory_barriers(&barriers));
+                        let op = if clear { vk::AttachmentLoadOp::CLEAR } else { vk::AttachmentLoadOp::LOAD };
+                        depth_attachment = Some((depth.0.view, op, clear_depth.unwrap_or(1.0)));
+                    } else if let Some(depth) = &rt.0.depth {
                         let first = !rt.0.depth_used.swap(true, std::sync::atomic::Ordering::Relaxed);
                         depth_barrier(d, cmd, depth.image, first);
                         let op = if first || clear_depth.is_some() {
@@ -878,6 +907,10 @@ impl Renderer {
             d.cmd_set_scissor(cmd, 0, &[vk::Rect2D { offset: vk::Offset2D::default(), extent }]);
         }
     }
+}
+
+fn depth_range() -> vk::ImageSubresourceRange {
+    vk::ImageSubresourceRange { aspect_mask: vk::ImageAspectFlags::DEPTH, base_mip_level: 0, level_count: 1, base_array_layer: 0, layer_count: 1 }
 }
 
 /// Mélységi kép barrier: `first` esetén a tartalom eldobható (UNDEFINED), különben a layout megmarad.

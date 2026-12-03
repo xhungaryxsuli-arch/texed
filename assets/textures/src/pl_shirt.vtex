@@ -1,0 +1,26 @@
+(
+    size: 16,
+    depth: 2.0,
+    shapes: [
+        (
+            name: "ing",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 0.0)), (pos: (x: 16.0, y: 0.0)), (pos: (x: 16.0, y: 16.0)), (pos: (x: 0.0, y: 16.0))],
+            ],
+            color: Some((52, 140, 160, 255)),
+            depth: Some(0),
+            normal: Auto,
+        ),
+        (
+            name: "csik",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 10.0)), (pos: (x: 16.0, y: 10.0)), (pos: (x: 16.0, y: 12.0)), (pos: (x: 0.0, y: 12.0))],
+            ],
+            color: Some((44, 122, 142, 255)),
+            depth: Some(0),
+            normal: Auto,
+        ),
+    ],
+)
