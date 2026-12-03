@@ -1,15 +1,15 @@
-# Blokkok és csempék. Formátum: src/engine/blocks.rs
-tiles: tileset
-moss:         0,   0, 31,  31
-grass:        0,  32, 31,  63
-camp:         0,  64, 31,  95
-stone:        0,  96, 31, 127
-gravel:       0, 128, 31, 159
-bright_grass: 0, 160, 31, 191
-cobble:       0, 192, 31, 223
+# A texed generálja (cargo run -p texed); a kézi módosítás a következő exportnál elveszik.
+# Formátum: src/engine/blocks/mod.rs
+tiles: blocks, blocks_mat
+cobble:     0, 0, 63, 63, pom 4, emissive
+dirt:       64, 0, 127, 63, normal
+grass_side: 128, 0, 191, 63, normal
+grass_top:  192, 0, 255, 63, normal
+gravel:     0, 64, 63, 127, normal, pom 2, depth 1.5
+stone:      64, 64, 127, 127, normal, pom 3
 
 blocks:
-Grass:  t: grass, nsew: moss, b: gravel
+Grass:  t: grass_top, b: dirt, nsew: grass_side
 Gravel: gravel
 Stone:  stone
 Cobble: cobble

@@ -18,11 +18,14 @@ pub struct WindowDesc {
     pub size: UVec2,
     pub resizable: bool,
     pub vsync: bool,
+    /// MSAA mintaszám a képernyőre (1: kikapcsolva), a GPU által támogatott legnagyobbra szorítva.
+    /// A geometria széleit simítja; a textúrák belseje pixeles marad.
+    pub msaa: u32,
 }
 
 impl Default for WindowDesc {
     fn default() -> Self {
-        Self { title: "f".into(), size: uvec2(1280, 720), resizable: true, vsync: true }
+        Self { title: "f".into(), size: uvec2(1280, 720), resizable: true, vsync: true, msaa: 4 }
     }
 }
 

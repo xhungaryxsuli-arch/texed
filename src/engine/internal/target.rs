@@ -1,5 +1,5 @@
 use super::Result;
-use super::depth::DepthBuffer;
+use super::attachment::Attachment;
 use super::device::Device;
 use super::resources::{Filter, Format, Mips, Texture, TextureDesc, Wrap};
 use bevy_math::UVec2;
@@ -31,7 +31,7 @@ impl Default for RenderTargetDesc {
 
 pub(super) struct RenderTargetInner {
     pub color: Texture,
-    pub depth: Option<DepthBuffer>,
+    pub depth: Option<Attachment>,
     /// Volt-e már használatban a mélységi kép (az első használat UNDEFINED layoutból indul).
     pub depth_used: AtomicBool,
 }
@@ -56,7 +56,8 @@ impl RenderTarget {
             },
         )?;
         let depth = if desc.depth {
-            Some(DepthBuffer::new(dev, ash::vk::Extent2D { width: size.x, height: size.y })?)
+            let extent = ash::vk::Extent2D { width: size.x, height: size.y };
+            Some(Attachment::depth(dev, extent, ash::vk::SampleCountFlags::TYPE_1)?)
         } else {
             None
         };

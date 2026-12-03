@@ -1,0 +1,134 @@
+(
+    size: 64,
+    depth: 2.0,
+    shapes: [
+        (
+            name: "háttér",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 0.0)), (pos: (x: 64.0, y: 0.0)), (pos: (x: 64.0, y: 64.0)), (pos: (x: 0.0, y: 64.0))],
+            ],
+            color: Some((128, 128, 132, 255)),
+            depth: Some(0),
+            normal: Auto,
+        ),
+        (
+            name: "lap 0",
+            visible: true,
+            contours: [
+                [(pos: (x: 48.0, y: 26.0)), (pos: (x: 59.0, y: 28.0)), (pos: (x: 56.0, y: 34.0)), (pos: (x: 50.0, y: 32.0))],
+            ],
+            color: Some((140, 140, 145, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 123.77483,
+                slope: 18.0,
+            ),
+        ),
+        (
+            name: "lap 1",
+            visible: true,
+            contours: [
+                [(pos: (x: 51.0, y: 41.0)), (pos: (x: 69.0, y: 43.0)), (pos: (x: 66.0, y: 51.0)), (pos: (x: 53.0, y: 49.0))],
+            ],
+            color: Some((121, 121, 125, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 137.17987,
+                slope: 18.0,
+            ),
+        ),
+        (
+            name: "lap 2",
+            visible: true,
+            contours: [
+                [(pos: (x: 17.0, y: 3.0)), (pos: (x: 34.0, y: 5.0)), (pos: (x: 31.0, y: 13.0)), (pos: (x: 19.0, y: 11.0))],
+            ],
+            color: Some((125, 125, 129, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 170.80602,
+                slope: 18.0,
+            ),
+        ),
+        (
+            name: "lap 3",
+            visible: true,
+            contours: [
+                [(pos: (x: 45.0, y: 17.0)), (pos: (x: 61.0, y: 19.0)), (pos: (x: 58.0, y: 28.0)), (pos: (x: 47.0, y: 26.0))],
+            ],
+            color: Some((116, 116, 120, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 177.08817,
+                slope: 18.0,
+            ),
+        ),
+        (
+            name: "lap 4",
+            visible: true,
+            contours: [
+                [(pos: (x: 34.0, y: 11.0)), (pos: (x: 51.0, y: 13.0)), (pos: (x: 48.0, y: 24.0)), (pos: (x: 36.0, y: 22.0))],
+            ],
+            color: Some((118, 118, 121, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 3.7075028,
+                slope: 18.0,
+            ),
+        ),
+        (
+            name: "lap 5",
+            visible: true,
+            contours: [
+                [(pos: (x: 38.0, y: 20.0)), (pos: (x: 48.0, y: 22.0)), (pos: (x: 45.0, y: 29.0)), (pos: (x: 40.0, y: 27.0))],
+            ],
+            color: Some((121, 121, 124, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 117.975685,
+                slope: 18.0,
+            ),
+        ),
+        (
+            name: "repedés 0",
+            visible: true,
+            contours: [
+                [(pos: (x: 18.0, y: 36.0)), (pos: (x: 18.0, y: 40.0)), (pos: (x: 20.0, y: 46.0)), (pos: (x: 17.0, y: 52.0)), (pos: (x: 13.0, y: 55.0)), (pos: (x: 14.0, y: 55.0)), (pos: (x: 18.0, y: 52.0)), (pos: (x: 21.0, y: 46.0)), (pos: (x: 19.0, y: 40.0)), (pos: (x: 19.0, y: 36.0))],
+            ],
+            color: Some((64, 64, 66, 255)),
+            depth: Some(3),
+            normal: Auto,
+        ),
+        (
+            name: "repedés 1",
+            visible: true,
+            contours: [
+                [(pos: (x: 22.0, y: 20.0)), (pos: (x: 28.0, y: 25.0)), (pos: (x: 33.0, y: 28.0)), (pos: (x: 34.0, y: 34.0)), (pos: (x: 32.0, y: 40.0)), (pos: (x: 33.0, y: 40.0)), (pos: (x: 35.0, y: 34.0)), (pos: (x: 34.0, y: 28.0)), (pos: (x: 29.0, y: 25.0)), (pos: (x: 23.0, y: 20.0))],
+            ],
+            color: Some((64, 64, 66, 255)),
+            depth: Some(3),
+            normal: Auto,
+        ),
+        (
+            name: "repedés 2",
+            visible: true,
+            contours: [
+                [(pos: (x: 27.0, y: 52.0)), (pos: (x: 27.0, y: 58.0)), (pos: (x: 27.0, y: 61.0)), (pos: (x: 28.0, y: 68.0)), (pos: (x: 26.0, y: 75.0)), (pos: (x: 27.0, y: 75.0)), (pos: (x: 29.0, y: 68.0)), (pos: (x: 28.0, y: 61.0)), (pos: (x: 28.0, y: 58.0)), (pos: (x: 28.0, y: 52.0))],
+            ],
+            color: Some((64, 64, 66, 255)),
+            depth: Some(3),
+            normal: Auto,
+        ),
+        (
+            name: "repedés 3",
+            visible: true,
+            contours: [
+                [(pos: (x: 25.0, y: 5.0)), (pos: (x: 23.0, y: 8.0)), (pos: (x: 17.0, y: 11.0)), (pos: (x: 13.0, y: 14.0)), (pos: (x: 14.0, y: 20.0)), (pos: (x: 15.0, y: 20.0)), (pos: (x: 14.0, y: 14.0)), (pos: (x: 18.0, y: 11.0)), (pos: (x: 24.0, y: 8.0)), (pos: (x: 26.0, y: 5.0))],
+            ],
+            color: Some((64, 64, 66, 255)),
+            depth: Some(3),
+            normal: Auto,
+        ),
+    ],
+)

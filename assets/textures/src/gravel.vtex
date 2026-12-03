@@ -1,0 +1,496 @@
+(
+    size: 64,
+    depth: 1.5,
+    shapes: [
+        (
+            name: "hézag",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 0.0)), (pos: (x: 64.0, y: 0.0)), (pos: (x: 64.0, y: 64.0)), (pos: (x: 0.0, y: 64.0))],
+            ],
+            color: Some((64, 61, 57, 255)),
+            depth: Some(2),
+            normal: Auto,
+        ),
+        (
+            name: "kő 0",
+            visible: true,
+            contours: [
+                [(pos: (x: 45.0, y: 16.0), cin: (x: -2.7614238, y: -0.0), cout: (x: 2.7614238, y: 0.0)), (pos: (x: 50.0, y: 19.0), cin: (x: -0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 45.0, y: 22.0), cin: (x: 2.7614238, y: 0.0), cout: (x: -2.7614238, y: -0.0)), (pos: (x: 40.0, y: 19.0), cin: (x: 0.0, y: 1.6568544), cout: (x: -0.0, y: -1.6568544))],
+            ],
+            color: Some((119, 113, 105, 255)),
+            depth: Some(1),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 1",
+            visible: true,
+            contours: [
+                [(pos: (x: 33.0, y: 43.0), cin: (x: -2.7614238, y: -0.0), cout: (x: 2.7614238, y: 0.0)), (pos: (x: 38.0, y: 47.0), cin: (x: -0.0, y: -2.209139), cout: (x: 0.0, y: 2.209139)), (pos: (x: 33.0, y: 51.0), cin: (x: 2.7614238, y: 0.0), cout: (x: -2.7614238, y: -0.0)), (pos: (x: 28.0, y: 47.0), cin: (x: 0.0, y: 2.209139), cout: (x: -0.0, y: -2.209139))],
+            ],
+            color: Some((133, 126, 117, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 2",
+            visible: true,
+            contours: [
+                [(pos: (x: 47.0, y: 15.0), cin: (x: -3.3137088, y: -0.0), cout: (x: 3.3137088, y: 0.0)), (pos: (x: 53.0, y: 17.0), cin: (x: -0.0, y: -1.1045696), cout: (x: 0.0, y: 1.1045696)), (pos: (x: 47.0, y: 19.0), cin: (x: 3.3137088, y: 0.0), cout: (x: -3.3137088, y: -0.0)), (pos: (x: 41.0, y: 17.0), cin: (x: 0.0, y: 1.1045696), cout: (x: -0.0, y: -1.1045696))],
+            ],
+            color: Some((125, 118, 110, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 3",
+            visible: true,
+            contours: [
+                [(pos: (x: 42.0, y: 38.0), cin: (x: -3.3137088, y: -0.0), cout: (x: 3.3137088, y: 0.0)), (pos: (x: 48.0, y: 41.0), cin: (x: -0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 42.0, y: 44.0), cin: (x: 3.3137088, y: 0.0), cout: (x: -3.3137088, y: -0.0)), (pos: (x: 36.0, y: 41.0), cin: (x: 0.0, y: 1.6568544), cout: (x: -0.0, y: -1.6568544))],
+            ],
+            color: Some((113, 107, 99, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 4",
+            visible: true,
+            contours: [
+                [(pos: (x: 61.0, y: -1.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 65.0, y: 2.0), cin: (x: -0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 61.0, y: 5.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 57.0, y: 2.0), cin: (x: 0.0, y: 1.6568544), cout: (x: -0.0, y: -1.6568544))],
+            ],
+            color: Some((105, 100, 92, 255)),
+            depth: Some(1),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 5",
+            visible: true,
+            contours: [
+                [(pos: (x: 47.0, y: 58.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 51.0, y: 62.0), cin: (x: -0.0, y: -2.209139), cout: (x: 0.0, y: 2.209139)), (pos: (x: 47.0, y: 66.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 43.0, y: 62.0), cin: (x: 0.0, y: 2.209139), cout: (x: -0.0, y: -2.209139))],
+            ],
+            color: Some((115, 109, 101, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 6",
+            visible: true,
+            contours: [
+                [(pos: (x: 3.0, y: 0.0), cin: (x: -2.7614238, y: -0.0), cout: (x: 2.7614238, y: 0.0)), (pos: (x: 8.0, y: 4.0), cin: (x: -0.0, y: -2.209139), cout: (x: 0.0, y: 2.209139)), (pos: (x: 3.0, y: 8.0), cin: (x: 2.7614238, y: 0.0), cout: (x: -2.7614238, y: -0.0)), (pos: (x: -2.0, y: 4.0), cin: (x: 0.0, y: 2.209139), cout: (x: -0.0, y: -2.209139))],
+            ],
+            color: Some((122, 116, 108, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 7",
+            visible: true,
+            contours: [
+                [(pos: (x: 28.0, y: 8.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 32.0, y: 12.0), cin: (x: -0.0, y: -2.209139), cout: (x: 0.0, y: 2.209139)), (pos: (x: 28.0, y: 16.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 24.0, y: 12.0), cin: (x: 0.0, y: 2.209139), cout: (x: -0.0, y: -2.209139))],
+            ],
+            color: Some((131, 125, 116, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 8",
+            visible: true,
+            contours: [
+                [(pos: (x: 19.0, y: 2.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 23.0, y: 4.0), cin: (x: -0.0, y: -1.1045696), cout: (x: 0.0, y: 1.1045696)), (pos: (x: 19.0, y: 6.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 15.0, y: 4.0), cin: (x: 0.0, y: 1.1045696), cout: (x: -0.0, y: -1.1045696))],
+            ],
+            color: Some((121, 115, 106, 255)),
+            depth: Some(1),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 9",
+            visible: true,
+            contours: [
+                [(pos: (x: 54.0, y: 44.0), cin: (x: -3.3137088, y: -0.0), cout: (x: 3.3137088, y: 0.0)), (pos: (x: 60.0, y: 46.0), cin: (x: -0.0, y: -1.1045696), cout: (x: 0.0, y: 1.1045696)), (pos: (x: 54.0, y: 48.0), cin: (x: 3.3137088, y: 0.0), cout: (x: -3.3137088, y: -0.0)), (pos: (x: 48.0, y: 46.0), cin: (x: 0.0, y: 1.1045696), cout: (x: -0.0, y: -1.1045696))],
+            ],
+            color: Some((100, 95, 88, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 10",
+            visible: true,
+            contours: [
+                [(pos: (x: 29.0, y: 19.0), cin: (x: -2.7614238, y: -0.0), cout: (x: 2.7614238, y: 0.0)), (pos: (x: 34.0, y: 22.0), cin: (x: -0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 29.0, y: 25.0), cin: (x: 2.7614238, y: 0.0), cout: (x: -2.7614238, y: -0.0)), (pos: (x: 24.0, y: 22.0), cin: (x: 0.0, y: 1.6568544), cout: (x: -0.0, y: -1.6568544))],
+            ],
+            color: Some((119, 112, 104, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 11",
+            visible: true,
+            contours: [
+                [(pos: (x: 10.0, y: 4.0), cin: (x: -2.7614238, y: -0.0), cout: (x: 2.7614238, y: 0.0)), (pos: (x: 15.0, y: 8.0), cin: (x: -0.0, y: -2.209139), cout: (x: 0.0, y: 2.209139)), (pos: (x: 10.0, y: 12.0), cin: (x: 2.7614238, y: 0.0), cout: (x: -2.7614238, y: -0.0)), (pos: (x: 5.0, y: 8.0), cin: (x: 0.0, y: 2.209139), cout: (x: -0.0, y: -2.209139))],
+            ],
+            color: Some((124, 117, 109, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 12",
+            visible: true,
+            contours: [
+                [(pos: (x: 33.0, y: 36.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 37.0, y: 39.0), cin: (x: -0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 33.0, y: 42.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 29.0, y: 39.0), cin: (x: 0.0, y: 1.6568544), cout: (x: -0.0, y: -1.6568544))],
+            ],
+            color: Some((94, 89, 83, 255)),
+            depth: Some(1),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 13",
+            visible: true,
+            contours: [
+                [(pos: (x: 53.0, y: 54.0), cin: (x: -2.7614238, y: -0.0), cout: (x: 2.7614238, y: 0.0)), (pos: (x: 58.0, y: 57.0), cin: (x: -0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 53.0, y: 60.0), cin: (x: 2.7614238, y: 0.0), cout: (x: -2.7614238, y: -0.0)), (pos: (x: 48.0, y: 57.0), cin: (x: 0.0, y: 1.6568544), cout: (x: -0.0, y: -1.6568544))],
+            ],
+            color: Some((118, 112, 104, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 14",
+            visible: true,
+            contours: [
+                [(pos: (x: 12.0, y: 52.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 16.0, y: 55.0), cin: (x: -0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 12.0, y: 58.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 8.0, y: 55.0), cin: (x: 0.0, y: 1.6568544), cout: (x: -0.0, y: -1.6568544))],
+            ],
+            color: Some((116, 110, 102, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 15",
+            visible: true,
+            contours: [
+                [(pos: (x: 12.0, y: 40.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 16.0, y: 43.0), cin: (x: -0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 12.0, y: 46.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 8.0, y: 43.0), cin: (x: 0.0, y: 1.6568544), cout: (x: -0.0, y: -1.6568544))],
+            ],
+            color: Some((96, 91, 84, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 16",
+            visible: true,
+            contours: [
+                [(pos: (x: 11.0, y: 59.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 15.0, y: 62.0), cin: (x: -0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 11.0, y: 65.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 7.0, y: 62.0), cin: (x: 0.0, y: 1.6568544), cout: (x: -0.0, y: -1.6568544))],
+            ],
+            color: Some((118, 112, 104, 255)),
+            depth: Some(1),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 17",
+            visible: true,
+            contours: [
+                [(pos: (x: 23.0, y: 2.0), cin: (x: -3.3137088, y: -0.0), cout: (x: 3.3137088, y: 0.0)), (pos: (x: 29.0, y: 5.0), cin: (x: -0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 23.0, y: 8.0), cin: (x: 3.3137088, y: 0.0), cout: (x: -3.3137088, y: -0.0)), (pos: (x: 17.0, y: 5.0), cin: (x: 0.0, y: 1.6568544), cout: (x: -0.0, y: -1.6568544))],
+            ],
+            color: Some((139, 132, 123, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 18",
+            visible: true,
+            contours: [
+                [(pos: (x: 49.0, y: 14.0), cin: (x: -1.6568544, y: -0.0), cout: (x: 1.6568544, y: 0.0)), (pos: (x: 52.0, y: 17.0), cin: (x: -0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 49.0, y: 20.0), cin: (x: 1.6568544, y: 0.0), cout: (x: -1.6568544, y: -0.0)), (pos: (x: 46.0, y: 17.0), cin: (x: 0.0, y: 1.6568544), cout: (x: -0.0, y: -1.6568544))],
+            ],
+            color: Some((100, 94, 88, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 19",
+            visible: true,
+            contours: [
+                [(pos: (x: 22.0, y: 41.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 26.0, y: 44.0), cin: (x: -0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 22.0, y: 47.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 18.0, y: 44.0), cin: (x: 0.0, y: 1.6568544), cout: (x: -0.0, y: -1.6568544))],
+            ],
+            color: Some((117, 111, 103, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 20",
+            visible: true,
+            contours: [
+                [(pos: (x: 64.0, y: 13.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 68.0, y: 15.0), cin: (x: -0.0, y: -1.1045696), cout: (x: 0.0, y: 1.1045696)), (pos: (x: 64.0, y: 17.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 60.0, y: 15.0), cin: (x: 0.0, y: 1.1045696), cout: (x: -0.0, y: -1.1045696))],
+            ],
+            color: Some((141, 134, 124, 255)),
+            depth: Some(1),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 21",
+            visible: true,
+            contours: [
+                [(pos: (x: 54.0, y: 36.0), cin: (x: -1.6568544, y: -0.0), cout: (x: 1.6568544, y: 0.0)), (pos: (x: 57.0, y: 39.0), cin: (x: -0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 54.0, y: 42.0), cin: (x: 1.6568544, y: 0.0), cout: (x: -1.6568544, y: -0.0)), (pos: (x: 51.0, y: 39.0), cin: (x: 0.0, y: 1.6568544), cout: (x: -0.0, y: -1.6568544))],
+            ],
+            color: Some((111, 105, 98, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 22",
+            visible: true,
+            contours: [
+                [(pos: (x: 53.0, y: 40.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 57.0, y: 42.0), cin: (x: -0.0, y: -1.1045696), cout: (x: 0.0, y: 1.1045696)), (pos: (x: 53.0, y: 44.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 49.0, y: 42.0), cin: (x: 0.0, y: 1.1045696), cout: (x: -0.0, y: -1.1045696))],
+            ],
+            color: Some((115, 109, 101, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 23",
+            visible: true,
+            contours: [
+                [(pos: (x: 15.0, y: 38.0), cin: (x: -2.7614238, y: -0.0), cout: (x: 2.7614238, y: 0.0)), (pos: (x: 20.0, y: 40.0), cin: (x: -0.0, y: -1.1045696), cout: (x: 0.0, y: 1.1045696)), (pos: (x: 15.0, y: 42.0), cin: (x: 2.7614238, y: 0.0), cout: (x: -2.7614238, y: -0.0)), (pos: (x: 10.0, y: 40.0), cin: (x: 0.0, y: 1.1045696), cout: (x: -0.0, y: -1.1045696))],
+            ],
+            color: Some((108, 102, 95, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 24",
+            visible: true,
+            contours: [
+                [(pos: (x: 31.0, y: 22.0), cin: (x: -2.7614238, y: -0.0), cout: (x: 2.7614238, y: 0.0)), (pos: (x: 36.0, y: 24.0), cin: (x: -0.0, y: -1.1045696), cout: (x: 0.0, y: 1.1045696)), (pos: (x: 31.0, y: 26.0), cin: (x: 2.7614238, y: 0.0), cout: (x: -2.7614238, y: -0.0)), (pos: (x: 26.0, y: 24.0), cin: (x: 0.0, y: 1.1045696), cout: (x: -0.0, y: -1.1045696))],
+            ],
+            color: Some((143, 135, 126, 255)),
+            depth: Some(1),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 25",
+            visible: true,
+            contours: [
+                [(pos: (x: 46.0, y: 11.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 50.0, y: 13.0), cin: (x: -0.0, y: -1.1045696), cout: (x: 0.0, y: 1.1045696)), (pos: (x: 46.0, y: 15.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 42.0, y: 13.0), cin: (x: 0.0, y: 1.1045696), cout: (x: -0.0, y: -1.1045696))],
+            ],
+            color: Some((104, 99, 91, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 26",
+            visible: true,
+            contours: [
+                [(pos: (x: 17.0, y: 6.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 21.0, y: 10.0), cin: (x: -0.0, y: -2.209139), cout: (x: 0.0, y: 2.209139)), (pos: (x: 17.0, y: 14.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 13.0, y: 10.0), cin: (x: 0.0, y: 2.209139), cout: (x: -0.0, y: -2.209139))],
+            ],
+            color: Some((121, 115, 107, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 27",
+            visible: true,
+            contours: [
+                [(pos: (x: 16.0, y: 50.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 20.0, y: 54.0), cin: (x: -0.0, y: -2.209139), cout: (x: 0.0, y: 2.209139)), (pos: (x: 16.0, y: 58.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 12.0, y: 54.0), cin: (x: 0.0, y: 2.209139), cout: (x: -0.0, y: -2.209139))],
+            ],
+            color: Some((103, 97, 90, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 28",
+            visible: true,
+            contours: [
+                [(pos: (x: 11.0, y: 39.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 15.0, y: 41.0), cin: (x: -0.0, y: -1.1045696), cout: (x: 0.0, y: 1.1045696)), (pos: (x: 11.0, y: 43.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 7.0, y: 41.0), cin: (x: 0.0, y: 1.1045696), cout: (x: -0.0, y: -1.1045696))],
+            ],
+            color: Some((102, 97, 90, 255)),
+            depth: Some(1),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 29",
+            visible: true,
+            contours: [
+                [(pos: (x: 37.0, y: 8.0), cin: (x: -1.6568544, y: -0.0), cout: (x: 1.6568544, y: 0.0)), (pos: (x: 40.0, y: 12.0), cin: (x: -0.0, y: -2.209139), cout: (x: 0.0, y: 2.209139)), (pos: (x: 37.0, y: 16.0), cin: (x: 1.6568544, y: 0.0), cout: (x: -1.6568544, y: -0.0)), (pos: (x: 34.0, y: 12.0), cin: (x: 0.0, y: 2.209139), cout: (x: -0.0, y: -2.209139))],
+            ],
+            color: Some((137, 130, 121, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 30",
+            visible: true,
+            contours: [
+                [(pos: (x: 17.0, y: 13.0), cin: (x: -2.7614238, y: -0.0), cout: (x: 2.7614238, y: 0.0)), (pos: (x: 22.0, y: 16.0), cin: (x: -0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 17.0, y: 19.0), cin: (x: 2.7614238, y: 0.0), cout: (x: -2.7614238, y: -0.0)), (pos: (x: 12.0, y: 16.0), cin: (x: 0.0, y: 1.6568544), cout: (x: -0.0, y: -1.6568544))],
+            ],
+            color: Some((138, 131, 122, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 31",
+            visible: true,
+            contours: [
+                [(pos: (x: 34.0, y: 30.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 38.0, y: 32.0), cin: (x: -0.0, y: -1.1045696), cout: (x: 0.0, y: 1.1045696)), (pos: (x: 34.0, y: 34.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 30.0, y: 32.0), cin: (x: 0.0, y: 1.1045696), cout: (x: -0.0, y: -1.1045696))],
+            ],
+            color: Some((128, 122, 113, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 32",
+            visible: true,
+            contours: [
+                [(pos: (x: 19.0, y: 23.0), cin: (x: -2.7614238, y: -0.0), cout: (x: 2.7614238, y: 0.0)), (pos: (x: 24.0, y: 26.0), cin: (x: -0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 19.0, y: 29.0), cin: (x: 2.7614238, y: 0.0), cout: (x: -2.7614238, y: -0.0)), (pos: (x: 14.0, y: 26.0), cin: (x: 0.0, y: 1.6568544), cout: (x: -0.0, y: -1.6568544))],
+            ],
+            color: Some((114, 109, 101, 255)),
+            depth: Some(1),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 33",
+            visible: true,
+            contours: [
+                [(pos: (x: 3.0, y: 20.0), cin: (x: -2.7614238, y: -0.0), cout: (x: 2.7614238, y: 0.0)), (pos: (x: 8.0, y: 22.0), cin: (x: -0.0, y: -1.1045696), cout: (x: 0.0, y: 1.1045696)), (pos: (x: 3.0, y: 24.0), cin: (x: 2.7614238, y: 0.0), cout: (x: -2.7614238, y: -0.0)), (pos: (x: -2.0, y: 22.0), cin: (x: 0.0, y: 1.1045696), cout: (x: -0.0, y: -1.1045696))],
+            ],
+            color: Some((139, 132, 122, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 34",
+            visible: true,
+            contours: [
+                [(pos: (x: 41.0, y: 9.0), cin: (x: -3.3137088, y: -0.0), cout: (x: 3.3137088, y: 0.0)), (pos: (x: 47.0, y: 12.0), cin: (x: -0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 41.0, y: 15.0), cin: (x: 3.3137088, y: 0.0), cout: (x: -3.3137088, y: -0.0)), (pos: (x: 35.0, y: 12.0), cin: (x: 0.0, y: 1.6568544), cout: (x: -0.0, y: -1.6568544))],
+            ],
+            color: Some((152, 144, 134, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 35",
+            visible: true,
+            contours: [
+                [(pos: (x: 25.0, y: 58.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 29.0, y: 60.0), cin: (x: -0.0, y: -1.1045696), cout: (x: 0.0, y: 1.1045696)), (pos: (x: 25.0, y: 62.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 21.0, y: 60.0), cin: (x: 0.0, y: 1.1045696), cout: (x: -0.0, y: -1.1045696))],
+            ],
+            color: Some((109, 103, 96, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 36",
+            visible: true,
+            contours: [
+                [(pos: (x: 52.0, y: 61.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 56.0, y: 63.0), cin: (x: -0.0, y: -1.1045696), cout: (x: 0.0, y: 1.1045696)), (pos: (x: 52.0, y: 65.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 48.0, y: 63.0), cin: (x: 0.0, y: 1.1045696), cout: (x: -0.0, y: -1.1045696))],
+            ],
+            color: Some((150, 142, 132, 255)),
+            depth: Some(1),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 37",
+            visible: true,
+            contours: [
+                [(pos: (x: 30.0, y: 40.0), cin: (x: -2.209139, y: -0.0), cout: (x: 2.209139, y: 0.0)), (pos: (x: 34.0, y: 42.0), cin: (x: -0.0, y: -1.1045696), cout: (x: 0.0, y: 1.1045696)), (pos: (x: 30.0, y: 44.0), cin: (x: 2.209139, y: 0.0), cout: (x: -2.209139, y: -0.0)), (pos: (x: 26.0, y: 42.0), cin: (x: 0.0, y: 1.1045696), cout: (x: -0.0, y: -1.1045696))],
+            ],
+            color: Some((150, 143, 133, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 38",
+            visible: true,
+            contours: [
+                [(pos: (x: 20.0, y: -1.0), cin: (x: -1.6568544, y: -0.0), cout: (x: 1.6568544, y: 0.0)), (pos: (x: 23.0, y: 1.0), cin: (x: -0.0, y: -1.1045696), cout: (x: 0.0, y: 1.1045696)), (pos: (x: 20.0, y: 3.0), cin: (x: 1.6568544, y: 0.0), cout: (x: -1.6568544, y: -0.0)), (pos: (x: 17.0, y: 1.0), cin: (x: 0.0, y: 1.1045696), cout: (x: -0.0, y: -1.1045696))],
+            ],
+            color: Some((112, 107, 99, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+        (
+            name: "kő 39",
+            visible: true,
+            contours: [
+                [(pos: (x: 51.0, y: 23.0), cin: (x: -2.7614238, y: -0.0), cout: (x: 2.7614238, y: 0.0)), (pos: (x: 56.0, y: 26.0), cin: (x: -0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 51.0, y: 29.0), cin: (x: 2.7614238, y: 0.0), cout: (x: -2.7614238, y: -0.0)), (pos: (x: 46.0, y: 26.0), cin: (x: 0.0, y: 1.6568544), cout: (x: -0.0, y: -1.6568544))],
+            ],
+            color: Some((138, 131, 121, 255)),
+            depth: Some(0),
+            normal: Dome(
+                strength: 0.9,
+            ),
+        ),
+    ],
+)

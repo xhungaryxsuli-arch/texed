@@ -1,0 +1,354 @@
+(
+    size: 64,
+    depth: 2.0,
+    shapes: [
+        (
+            name: "háttér",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 0.0)), (pos: (x: 64.0, y: 0.0)), (pos: (x: 64.0, y: 64.0)), (pos: (x: 0.0, y: 64.0))],
+            ],
+            color: Some((86, 140, 58, 255)),
+            depth: Some(0),
+            normal: Auto,
+        ),
+        (
+            name: "fűszál 0",
+            visible: true,
+            contours: [
+                [(pos: (x: 31.0, y: 59.0)), (pos: (x: 32.0, y: 59.0)), (pos: (x: 32.0, y: 63.0)), (pos: (x: 31.0, y: 63.0))],
+            ],
+            color: Some((101, 165, 68, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 98.18874,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 1",
+            visible: true,
+            contours: [
+                [(pos: (x: 17.0, y: 9.0)), (pos: (x: 18.0, y: 9.0)), (pos: (x: 18.0, y: 12.0)), (pos: (x: 17.0, y: 12.0))],
+            ],
+            color: Some((72, 117, 48, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 115.941124,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 2",
+            visible: true,
+            contours: [
+                [(pos: (x: 61.0, y: 44.0)), (pos: (x: 62.0, y: 44.0)), (pos: (x: 62.0, y: 47.0)), (pos: (x: 61.0, y: 47.0))],
+            ],
+            color: Some((72, 117, 48, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 201.29192,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 3",
+            visible: true,
+            contours: [
+                [(pos: (x: 12.0, y: 39.0)), (pos: (x: 13.0, y: 39.0)), (pos: (x: 13.0, y: 41.0)), (pos: (x: 12.0, y: 41.0))],
+            ],
+            color: Some((101, 165, 68, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 22.7634,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 4",
+            visible: true,
+            contours: [
+                [(pos: (x: 55.0, y: 10.0)), (pos: (x: 56.0, y: 10.0)), (pos: (x: 56.0, y: 12.0)), (pos: (x: 55.0, y: 12.0))],
+            ],
+            color: Some((72, 117, 48, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 345.58148,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 5",
+            visible: true,
+            contours: [
+                [(pos: (x: 60.0, y: 22.0)), (pos: (x: 61.0, y: 22.0)), (pos: (x: 61.0, y: 25.0)), (pos: (x: 60.0, y: 25.0))],
+            ],
+            color: Some((72, 117, 48, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 77.478645,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 6",
+            visible: true,
+            contours: [
+                [(pos: (x: 50.0, y: 50.0)), (pos: (x: 51.0, y: 50.0)), (pos: (x: 51.0, y: 52.0)), (pos: (x: 50.0, y: 52.0))],
+            ],
+            color: Some((101, 165, 68, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 279.48248,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 7",
+            visible: true,
+            contours: [
+                [(pos: (x: 19.0, y: 37.0)), (pos: (x: 20.0, y: 37.0)), (pos: (x: 20.0, y: 39.0)), (pos: (x: 19.0, y: 39.0))],
+            ],
+            color: Some((72, 117, 48, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 58.50158,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 8",
+            visible: true,
+            contours: [
+                [(pos: (x: 18.0, y: 47.0)), (pos: (x: 19.0, y: 47.0)), (pos: (x: 19.0, y: 50.0)), (pos: (x: 18.0, y: 50.0))],
+            ],
+            color: Some((72, 117, 48, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 135.92664,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 9",
+            visible: true,
+            contours: [
+                [(pos: (x: 27.0, y: 1.0)), (pos: (x: 28.0, y: 1.0)), (pos: (x: 28.0, y: 3.0)), (pos: (x: 27.0, y: 3.0))],
+            ],
+            color: Some((101, 165, 68, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 136.8885,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 10",
+            visible: true,
+            contours: [
+                [(pos: (x: 6.0, y: 12.0)), (pos: (x: 7.0, y: 12.0)), (pos: (x: 7.0, y: 15.0)), (pos: (x: 6.0, y: 15.0))],
+            ],
+            color: Some((72, 117, 48, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 273.75143,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 11",
+            visible: true,
+            contours: [
+                [(pos: (x: 62.0, y: 41.0)), (pos: (x: 63.0, y: 41.0)), (pos: (x: 63.0, y: 44.0)), (pos: (x: 62.0, y: 44.0))],
+            ],
+            color: Some((72, 117, 48, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 331.19485,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 12",
+            visible: true,
+            contours: [
+                [(pos: (x: 47.0, y: 9.0)), (pos: (x: 48.0, y: 9.0)), (pos: (x: 48.0, y: 12.0)), (pos: (x: 47.0, y: 12.0))],
+            ],
+            color: Some((101, 165, 68, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 24.47292,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 13",
+            visible: true,
+            contours: [
+                [(pos: (x: 41.0, y: 14.0)), (pos: (x: 42.0, y: 14.0)), (pos: (x: 42.0, y: 17.0)), (pos: (x: 41.0, y: 17.0))],
+            ],
+            color: Some((72, 117, 48, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 23.58665,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 14",
+            visible: true,
+            contours: [
+                [(pos: (x: 4.0, y: 37.0)), (pos: (x: 5.0, y: 37.0)), (pos: (x: 5.0, y: 40.0)), (pos: (x: 4.0, y: 40.0))],
+            ],
+            color: Some((72, 117, 48, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 273.54688,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 15",
+            visible: true,
+            contours: [
+                [(pos: (x: 57.0, y: 32.0)), (pos: (x: 58.0, y: 32.0)), (pos: (x: 58.0, y: 35.0)), (pos: (x: 57.0, y: 35.0))],
+            ],
+            color: Some((101, 165, 68, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 157.84476,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 16",
+            visible: true,
+            contours: [
+                [(pos: (x: 27.0, y: 23.0)), (pos: (x: 28.0, y: 23.0)), (pos: (x: 28.0, y: 26.0)), (pos: (x: 27.0, y: 26.0))],
+            ],
+            color: Some((72, 117, 48, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 4.0913215,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 17",
+            visible: true,
+            contours: [
+                [(pos: (x: 5.0, y: 31.0)), (pos: (x: 6.0, y: 31.0)), (pos: (x: 6.0, y: 33.0)), (pos: (x: 5.0, y: 33.0))],
+            ],
+            color: Some((72, 117, 48, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 110.52784,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 18",
+            visible: true,
+            contours: [
+                [(pos: (x: 20.0, y: 39.0)), (pos: (x: 21.0, y: 39.0)), (pos: (x: 21.0, y: 41.0)), (pos: (x: 20.0, y: 41.0))],
+            ],
+            color: Some((101, 165, 68, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 102.6765,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 19",
+            visible: true,
+            contours: [
+                [(pos: (x: 54.0, y: 33.0)), (pos: (x: 55.0, y: 33.0)), (pos: (x: 55.0, y: 35.0)), (pos: (x: 54.0, y: 35.0))],
+            ],
+            color: Some((72, 117, 48, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 33.67643,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 20",
+            visible: true,
+            contours: [
+                [(pos: (x: 4.0, y: 3.0)), (pos: (x: 5.0, y: 3.0)), (pos: (x: 5.0, y: 6.0)), (pos: (x: 4.0, y: 6.0))],
+            ],
+            color: Some((72, 117, 48, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 331.6398,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 21",
+            visible: true,
+            contours: [
+                [(pos: (x: 58.0, y: 45.0)), (pos: (x: 59.0, y: 45.0)), (pos: (x: 59.0, y: 48.0)), (pos: (x: 58.0, y: 48.0))],
+            ],
+            color: Some((101, 165, 68, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 263.21707,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 22",
+            visible: true,
+            contours: [
+                [(pos: (x: 52.0, y: 23.0)), (pos: (x: 53.0, y: 23.0)), (pos: (x: 53.0, y: 26.0)), (pos: (x: 52.0, y: 26.0))],
+            ],
+            color: Some((72, 117, 48, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 197.00441,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 23",
+            visible: true,
+            contours: [
+                [(pos: (x: 40.0, y: 50.0)), (pos: (x: 41.0, y: 50.0)), (pos: (x: 41.0, y: 54.0)), (pos: (x: 40.0, y: 54.0))],
+            ],
+            color: Some((72, 117, 48, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 297.7538,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 24",
+            visible: true,
+            contours: [
+                [(pos: (x: 13.0, y: 11.0)), (pos: (x: 14.0, y: 11.0)), (pos: (x: 14.0, y: 13.0)), (pos: (x: 13.0, y: 13.0))],
+            ],
+            color: Some((101, 165, 68, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 178.76273,
+                slope: 25.0,
+            ),
+        ),
+        (
+            name: "fűszál 25",
+            visible: true,
+            contours: [
+                [(pos: (x: 30.0, y: 56.0)), (pos: (x: 31.0, y: 56.0)), (pos: (x: 31.0, y: 58.0)), (pos: (x: 30.0, y: 58.0))],
+            ],
+            color: Some((72, 117, 48, 255)),
+            depth: None,
+            normal: Tilt(
+                direction: 8.363358,
+                slope: 25.0,
+            ),
+        ),
+    ],
+)

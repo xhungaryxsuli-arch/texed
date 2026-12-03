@@ -182,6 +182,9 @@ pub enum Format {
     Rgba8Srgb,
     /// 8 bites RGBA, lineáris (normal map, adat).
     Rgba8Unorm,
+    /// Egy 32 bites float csatorna (pl. shadow map mélysége). `Filter::Nearest`-tel és
+    /// `textureLoad`-dal olvasd: a lineáris szűrése nem minden GPU-n támogatott.
+    R32Float,
 }
 
 impl Format {
@@ -189,6 +192,7 @@ impl Format {
         match self {
             Self::Rgba8Srgb => vk::Format::R8G8B8A8_SRGB,
             Self::Rgba8Unorm => vk::Format::R8G8B8A8_UNORM,
+            Self::R32Float => vk::Format::R32_SFLOAT,
         }
     }
 }

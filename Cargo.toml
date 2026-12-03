@@ -15,3 +15,10 @@ gpu-allocator = "0.28.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 naga = { version = "30.0.2", features = ["wgsl-in", "spv-out"] }
 smol_str = "0.3.7"
+
+[workspace]
+members = ["tools/texed"]
+
+# A szerkesztő CPU-s előnézete debug buildben is legyen folyamatos.
+[profile.dev.package.texed]
+opt-level = 2

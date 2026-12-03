@@ -10,18 +10,22 @@ mod blocks;
 mod chunk_renderer;
 mod chunks;
 pub(crate) mod internal;
+mod shadow_renderer;
 pub mod wgsl;
 
 #[allow(unused_imports)]
 pub use assets::{AssetError, Assets, Image};
 #[allow(unused_imports)]
-pub use blocks::{BlockId, BlockKind, BlockTable, Side, TileId, TileRect};
+pub use blocks::{BlockDef, BlockFile, BlockId, BlockKind, BlockTable, Pom, Side, TileDef, TileId, TileMaterial, TileRect};
 #[allow(unused_imports)]
 pub use chunk_renderer::{
-    BlockTextures, ChunkMeshLoaded, ChunkMeshUnloaded, ChunkRenderer, ChunkRendererDesc, Face, build_faces,
+    BlockTextures, CORNERS, ChunkMeshLoaded, ChunkMeshUnloaded, ChunkRenderer, ChunkRendererDesc, ChunkView, Face, GpuTile,
+    Lighting, build_faces,
 };
 #[allow(unused_imports)]
 pub use chunks::{CHUNK_SIZE, CHUNK_VOLUME, Chunk, ChunkHandle, ChunkLoaded, ChunkUnloaded, Chunks, ChunksPlugin, world_to_chunk};
+#[allow(unused_imports)]
+pub use shadow_renderer::{CASCADES, Cascade, ShadowDesc, ShadowMap, ShadowPass, ShadowRenderer};
 
 #[allow(unused_imports)]
 pub use internal::{

@@ -76,7 +76,7 @@ impl Assets {
     pub fn path(&self, relative: impl AsRef<Path>) -> Result<PathBuf, AssetError> {
         let relative = relative.as_ref();
         let escapes = relative.is_absolute()
-            || relative.components().any(|c| matches!(c, Component::ParentDir | Component::Prefix(_)));
+            || relative.components().any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)));
         if escapes {
             return Err(AssetError {
                 path: relative.to_owned(),
@@ -107,8 +107,8 @@ impl Assets {
         Image::decode(&bytes).map_err(|message| AssetError { path: relative.to_owned(), message })
     }
 
-    /// A blokkok és csempék leírása (`blocks.txt`), a `B` enum neveihez illesztve. Az atlasz a
-    /// `tiles: <név>` sorból jön, `textures/<név>.png`. Minden hibát egyszerre ad vissza, soronként.
+    /// A blokkok és csempék leírása (`blocks.txt`), a `B` enum neveihez illesztve. Az atlaszok a
+    /// `tiles: <szín>, <anyag>` sorból jönnek, `textures/<név>.png`. Minden hibát egyszerre ad vissza.
     /// Formátum: lásd a `blocks` modult.
     pub fn load_blocks<B: BlockKind>(&self, relative: impl AsRef<Path>) -> Result<BlockTable, AssetError> {
         let relative = relative.as_ref();

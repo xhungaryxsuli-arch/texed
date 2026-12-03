@@ -1,0 +1,161 @@
+//! Bal oldal: a textúrák listája és a blokkok regisztrálása (melyik oldalra melyik textúra).
+
+use super::App;
+use crate::doc::Texture;
+use crate::doc::project::Block;
+use f::engine::Side;
+
+#[derive(Default)]
+pub struct State {
+    tab: Tab,
+    new_block: String,
+}
+
+#[derive(Default, PartialEq)]
+enum Tab {
+    #[default]
+    Textures,
+    Blocks,
+}
+
+pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        ui.selectable_value(&mut app.sidebar.tab, Tab::Textures, "Textúrák");
+        ui.selectable_value(&mut app.sidebar.tab, Tab::Blocks, "Blokkok");
+    });
+    ui.separator();
+    match app.sidebar.tab {
+        Tab::Textures => textures(app, ui),
+        Tab::Blocks => blocks(app, ui),
+    }
+}
+
+fn textures(app: &mut App, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        if ui.button("+ Új").clicked() {
+            let index = app.project.add_texture("uj", Texture::with_background(Texture::DEFAULT_SIZE, [120, 120, 120, 255]));
+            app.select_texture(Some(index));
+        }
+        if let Some(i) = app.current {
+            if ui.button("Másolat").clicked() {
+                let entry = app.project.content.textures[i].clone();
+                let index = app.project.add_texture(&entry.name, entry.tex);
+                app.select_texture(Some(index));
+            }
+            let used = app.project.content.blocks.iter().any(|b| b.sides.contains(&app.project.content.textures[i].name));
+            let delete = ui.add_enabled(!used, egui::Button::new("Törlés"));
+            if delete.on_disabled_hover_text("blokk használja").clicked() {
+                app.project.content.textures.remove(i);
+                let count = app.project.content.textures.len();
+                app.current = None;
+                app.select_texture((count > 0).then(|| i.min(count - 1)));
+            }
+        }
+    });
+    ui.separator();
+    let mut clicked = None;
+    egui::ScrollArea::vertical().id_salt("textures").show(ui, |ui| {
+        for (i, entry) in app.project.content.textures.iter().enumerate() {
+            let label = format!("{}   {}px", entry.name, entry.tex.size);
+            if ui.selectable_label(app.current == Some(i), label).clicked() {
+                clicked = Some(i);
+            }
+        }
+    });
+    if clicked.is_some() {
+        app.select_texture(clicked);
+    }
+}
+
+fn blocks(app: &mut App, ui: &mut egui::Ui) {
+    let names: Vec<String> = app.project.content.textures.iter().map(|e| e.name.clone()).collect();
+    let Some(first) = names.first().cloned() else {
+        ui.label("Előbb kell legalább egy textúra.");
+        return;
+    };
+
+    ui.horizontal(|ui| {
+        ui.add(egui::TextEdit::singleline(&mut app.sidebar.new_block).hint_text("Blokk neve").desired_width(130.0));
+        let name = app.sidebar.new_block.trim().to_string();
+        let free = !name.is_empty() && !app.project.content.blocks.iter().any(|b| b.name == name);
+        if ui.add_enabled(free, egui::Button::new("+ Blokk")).clicked() {
+            app.project.content.blocks.push(Block { name, sides: std::array::from_fn(|_| first.clone()) });
+            app.sidebar.new_block.clear();
+        }
+    });
+    let missing: Vec<String> = app
+        .project
+        .enum_names
+        .iter()
+        .filter(|n| !app.project.content.blocks.iter().any(|b| &b.name == *n))
+        .cloned()
+        .collect();
+    if !missing.is_empty() && ui.button(format!("Hiányzók az enumból ({})", missing.len())).clicked() {
+        for name in missing {
+            app.project.content.blocks.push(Block { name, sides: std::array::from_fn(|_| first.clone()) });
+        }
+    }
+    if !app.project.enum_names.is_empty() {
+        ui.weak(format!("enum: {}", app.project.enum_names.join(", ")));
+    }
+    for problem in app.project.problems() {
+        ui.colored_label(egui::Color32::from_rgb(240, 120, 90), problem);
+    }
+    ui.separator();
+
+    let mut remove = None;
+    let mut preview = None;
+    egui::ScrollArea::vertical().id_salt("blocks").show(ui, |ui| {
+        for (bi, block) in app.project.content.blocks.iter_mut().enumerate() {
+            egui::CollapsingHeader::new(&block.name).id_salt(("block", bi)).default_open(true).show(ui, |ui| {
+                // „mind”: egyszerre az összes oldal.
+                let all_same = block.sides.iter().all(|s| *s == block.sides[0]);
+                let mut all = if all_same { block.sides[0].clone() } else { String::new() };
+                if texture_combo(ui, ("all", bi), "mind", &mut all, &names) {
+                    block.sides = std::array::from_fn(|_| all.clone());
+                }
+                for side in Side::ALL {
+                    texture_combo(ui, (side.letter(), bi), side_name(side), &mut block.sides[side as usize], &names);
+                }
+                ui.horizontal(|ui| {
+                    if ui.small_button("Előnézet").clicked() {
+                        preview = Some(bi);
+                    }
+                    if ui.small_button("Törlés").clicked() {
+                        remove = Some(bi);
+                    }
+                });
+            });
+        }
+    });
+    if let Some(bi) = remove {
+        app.project.content.blocks.remove(bi);
+    }
+    if let Some(bi) = preview {
+        app.preview.show_block(bi);
+    }
+}
+
+fn texture_combo(ui: &mut egui::Ui, id: impl egui::AsIdSalt, label: &str, value: &mut String, names: &[String]) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.add_sized([46.0, 18.0], egui::Label::new(label));
+        egui::ComboBox::from_id_salt(id).width(150.0).selected_text(value.as_str()).show_ui(ui, |ui| {
+            for name in names {
+                changed |= ui.selectable_value(value, name.clone(), name).changed();
+            }
+        });
+    });
+    changed
+}
+
+fn side_name(side: Side) -> &'static str {
+    match side {
+        Side::Top => "teteje",
+        Side::Bottom => "alja",
+        Side::North => "észak",
+        Side::South => "dél",
+        Side::East => "kelet",
+        Side::West => "nyugat",
+    }
+}

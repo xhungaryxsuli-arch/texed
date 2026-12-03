@@ -8,12 +8,14 @@ graph TD
     main["src/main.rs<br/>chunk demó"]
     features["examples/features.rs<br/>GPU-teszt"]
     wgslint["src/bin/wgslint.rs<br/>shader linter"]
+    texed["tools/texed/<br/>textúraszerkesztő"]
 
     subgraph engine["src/engine/ (nyilvános)"]
         assets["assets.rs<br/>Assets, Image"]
-        blocks["blocks.rs<br/>blocks!, BlockTable"]
+        blocks["blocks/<br/>blocks!, BlockFile, BlockTable"]
         chunks["chunks.rs<br/>Chunks, ChunksPlugin"]
-        renderer["chunk_renderer.rs<br/>ChunkRenderer, Face"]
+        renderer["chunk_renderer/<br/>ChunkRenderer, Face, BlockTextures"]
+        shadow["shadow_renderer.rs<br/>ShadowRenderer, ShadowMap"]
         wgsl["wgsl/<br/>preprocess, analyze"]
     end
 
@@ -23,13 +25,14 @@ graph TD
         shader["shader.rs<br/>Shader, hot reload"]
         rend["renderer.rs<br/>frame, draw, ring"]
         pipe["pipeline.rs<br/>State, pipeline cache"]
-        dev["device.rs, swapchain.rs,<br/>depth.rs, target.rs"]
+        dev["device.rs, swapchain.rs,<br/>attachment.rs, target.rs"]
         win["window.rs, input.rs,<br/>frame_limiter.rs"]
     end
 
-    main --> chunks & renderer & assets & blocks & graphics
+    main --> chunks & renderer & shadow & assets & blocks & graphics
     features --> graphics
     wgslint --> wgsl
+    texed --> blocks
     assets --> blocks
     renderer --> chunks & blocks & assets & graphics
     chunks --> blocks
@@ -48,12 +51,14 @@ graph TD
 | `engine/internal/vertex.rs` | Vertex layoutok, `impl_vertex!` | `Vertex`, `VertexLayout` |
 | `engine/internal/window.rs`, `input.rs` | GLFW ablak, események → Bevy input | `WindowDesc`, `Cursor`, `TextInput` |
 | `engine/internal/frame_limiter.rs` | FPS-korlát, idő | `FrameLimiter`, `DeltaTime`, `Time` |
-| `engine/internal/device.rs`, `swapchain.rs`, `depth.rs`, `target.rs` | Vulkan eszköz, swapchain, mélységi buffer, render targetek | `RenderTarget` |
+| `engine/internal/device.rs`, `swapchain.rs`, `attachment.rs`, `target.rs` | Vulkan eszköz, swapchain, mélységi és MSAA képek (`WindowDesc::msaa`, alapból 4x, a swapchainre oldva), render targetek | `RenderTarget` |
 | `engine/wgsl/` | GPU-független WGSL előfeldolgozó (include, struct a structban) és elemző | `analyze`, `preprocess` |
 | `engine/assets.rs` | Fájlbetöltés az `assets/` mappából, csak CPU-adat | `Assets`, `Image`, `AssetError` |
-| `engine/blocks.rs` | Blokk-enum makró, `blocks.txt` (tiles + blocks) parser | `blocks!`, `BlockId`, `TileId`, `BlockTable`, `Side` |
+| `engine/blocks/` | Blokk-enum makró; `file.rs`: a `blocks.txt` szintaxisa (olvasás + írás, a szerkesztő is használja); `table.rs`: enumhoz és képekhez kötés | `blocks!`, `BlockId`, `TileId`, `BlockFile`, `TileMaterial`, `Pom`, `BlockTable`, `Side` |
 | `engine/chunks.rs` | Chunkok a memóriában, párhuzamos generálás, üzenetek | `Chunks`, `Chunk`, `ChunkHandle`, `ChunkLoaded`, `ChunksPlugin` |
-| `engine/chunk_renderer.rs` | Chunk meshelés (instancolt quadok, AO), rajzolás | `ChunkRenderer`, `ChunkRendererDesc`, `Face`, `BlockTextures` |
+| `engine/chunk_renderer/` | `mesh.rs`: meshelés (instancolt quadok, AO); `textures.rs`: szín- és anyag-atlasz, `GpuTile`; `mod.rs`: rajzolás, normal map, lépcsős POM texelenkénti sugárkövetéssel (valódi falak, saját árnyék, zugok szórtfény-takarása; shader: `chunk.wgsl`, `chunk_face.wgsl`, `chunk_pom.wgsl`), világító csempék, `draw_shadow` | `ChunkRenderer`, `ChunkRendererDesc`, `ChunkView`, `Lighting`, `Face`, `BlockTextures` |
+| `engine/shadow_renderer.rs` | Irányított fény árnyéktérképe, 3 kaszkád (24 / 96 / 384 blokk sugár, R32Float), kaszkádonként csak változáskor rajzol újra; a vetők a closure-ben rajzolnak bele | `ShadowRenderer`, `ShadowDesc`, `ShadowMap`, `ShadowPass` |
+| `tools/texed/` | Vektoros textúraszerkesztő (egui): `doc/` adatmodell, raszterizálás, export, globális színpaletták (`palette.rs`), szakaszhajlítás (`shape::bend`); `ui/` felület, `ui/tools/` vászoneszközök (toll: csak pontok, görbítés utólag a szakaszok/pontok húzásával; vágólap: `clipboard.rs`), `ui/palette.rs` palettapanel; `pom.rs` a POM CPU-s referenciája (tesztekkel), `preview.rs` kocka-előnézet | `Texture`, `Shape`, `Project`, `Maps`, `Palettes` |
 
 ## Asset-mappák
 
@@ -65,3 +70,14 @@ graph TD
 1. `Update`: a játék rendszerei (`chunks.load`, szerkesztés + `renderer.set_dirty`, `renderer.draw`).
 2. `PostUpdate`: `generate_chunks` (a függő chunkok párhuzamos generálása → `ChunkLoaded`/`ChunkUnloaded`),
    utána `sync_chunk_renderer` (piszkos chunkok párhuzamos meshelése → `ChunkMeshLoaded`/`ChunkMeshUnloaded`).
+
+## Textúrák
+
+- Forrás: `assets/textures/src/*.vtex` (vektoros, RON), a `tools/texed` szerkeszti: `cargo run -p texed`.
+- Mentéskor (Ctrl+S) vagy `cargo run -p texed -- --export`: `textures/blocks.png` (szín), `textures/blocks_mat.png`
+  (R, G: normál; B: mélységi szint / 5; A: világítás) és az újraírt `blocks.txt`. Ezeket ne szerkeszd kézzel.
+- Színpaletták: `assets/textures/palettes.ron` (globális, minden textúrához; a texed azonnal menti, nem visszavonható).
+- Vágólap: a texed a kijelölt alakzatot RON szövegként teszi a rendszer vágólapjára (`texed-alakzat` fejléccel),
+  így textúrák és ablakok között is beilleszthető; más méretű textúrában arányosan méreteződik.
+- A napszak, a nap/hold iránya és a fények a játéké (`main.rs`: `DayCycle`), az engine `ChunkView`-ban kapja meg,
+  az árnyéktérképpel együtt (`ShadowRenderer::render` a fény irányával).

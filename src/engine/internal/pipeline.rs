@@ -183,6 +183,7 @@ pub struct State {
     pub topology: Topology,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn create_pipeline(
     dev: &Device,
     shader: &ShaderInner,
@@ -190,6 +191,7 @@ pub(super) fn create_pipeline(
     state: &State,
     color_format: vk::Format,
     depth_format: vk::Format,
+    samples: vk::SampleCountFlags,
 ) -> Result<vk::Pipeline> {
     let stages = [
         vk::PipelineShaderStageCreateInfo::default()
@@ -251,7 +253,7 @@ pub(super) fn create_pipeline(
         .line_width(1.0);
 
     let multisample = vk::PipelineMultisampleStateCreateInfo::default()
-        .rasterization_samples(vk::SampleCountFlags::TYPE_1);
+        .rasterization_samples(samples);
 
     let mut attachment = vk::PipelineColorBlendAttachmentState::default().color_write_mask(
         vk::ColorComponentFlags::R

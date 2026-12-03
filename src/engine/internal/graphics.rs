@@ -48,7 +48,7 @@ impl Graphics {
     fn new(window: &Window, desc: &WindowDesc) -> Result<Self> {
         let dev = Device::new(&window.glfw, &window.window)?;
         eprintln!("[gfx] GPU: {}", dev.gpu_name);
-        let renderer = Renderer::new(&dev, window.framebuffer_size(), desc.vsync)?;
+        let renderer = Renderer::new(&dev, window.framebuffer_size(), desc.vsync, desc.msaa)?;
         Ok(Self(Arc::new(Inner {
             renderer: Mutex::new(renderer),
             dev,
@@ -150,6 +150,11 @@ impl Graphics {
     /// A rajzolási állapot beállítása (blend, cull, topológia), a következő rajzolásoktól érvényes.
     pub fn state(&self, state: State) {
         self.0.renderer.lock().unwrap().set_state(state);
+    }
+
+    /// Az aktuális rajzolási állapot (pl. hogy egy külön menet után visszaállítsd).
+    pub fn current_state(&self) -> State {
+        self.0.renderer.lock().unwrap().state()
     }
 
     /// Általános rajzolás: a `DrawDesc` mindent tud (indexelt, instanced, offsetek).

@@ -1,6 +1,7 @@
 //! Chunk demó: dombos terep 16x3x16 chunkból.
 //! Nyilak, vagy bal/jobb egérgombbal húzás: nézelődés, WASD: mozgás, Space/Shift: fel/le, Ctrl: gyorsítás,
-//! F: blokk kiütése, G: blokk lerakása, Esc: kilépés.
+//! F: blokk kiütése, G: blokk lerakása, [ / ]: idő vissza / előre, P: idő megállítása, - / +: lassabb /
+//! gyorsabb nap, Esc: kilépés.
 
 use bevy_app::{App, AppExit, Startup, Update};
 use bevy_ecs::prelude::*;
@@ -33,9 +34,10 @@ fn main() {
         .insert_resource(FrameLimiter { fps: None }) // vsync adja a ritmust
         .insert_resource(Assets::default())
         .insert_resource(Camera { pos: vec3(0.0, 40.0, 0.0), yaw: 0.6, pitch: -0.35 })
+        .insert_resource(DayCycle::default())
         .add_plugins((GraphicsPlugin, FrameLimiterPlugin, ChunksPlugin))
         .add_systems(Startup, setup)
-        .add_systems(Update, (quit_on_escape, fly_camera, edit_blocks, report_loaded, draw).chain())
+        .add_systems(Update, (quit_on_escape, fly_camera, control_time, edit_blocks, report_loaded, draw).chain())
         .run();
 }
 
@@ -75,6 +77,7 @@ fn setup(mut commands: Commands, gfx: Res<Graphics>, assets: Res<Assets>, mut ch
         &textures,
         ChunkRendererDesc { ambient_occlusion: true, ..default() },
     ));
+    commands.insert_resource(ShadowRenderer::new(&gfx, ShadowDesc::default()));
 
     gfx.state(State { depth: Some(DepthState::default()), cull: Cull::Back, ..default() });
 
@@ -138,7 +141,8 @@ fn fly_camera(
         }
     }
     let speed = if keys.pressed(KeyCode::ControlLeft) { 60.0 } else { 15.0 };
-    cam.pos += dir.normalize_or_zero() * speed * dt;}
+    cam.pos += dir.normalize_or_zero() * speed * dt;
+}
 
 /// F: a nézett blokk kiütése, G: blokk lerakása elé. Egyszerű sugárléptetés, 8 blokkig.
 fn edit_blocks(
@@ -189,11 +193,117 @@ fn report_loaded(mut meshed: MessageReader<ChunkMeshLoaded>, chunks: Res<Chunks>
     }
 }
 
-fn draw(gfx: Res<Graphics>, cam: Res<Camera>, renderer: Res<ChunkRenderer>) {
-    gfx.clear(Clear { color: Some(vec4(0.55, 0.72, 0.9, 1.0)), ..default() });
+fn draw(
+    gfx: Res<Graphics>,
+    cam: Res<Camera>,
+    day: Res<DayCycle>,
+    renderer: Res<ChunkRenderer>,
+    mut shadows: ResMut<ShadowRenderer>,
+) {
+    let sky = day.sky();
+    let lighting = day.lighting();
+    shadows.render(&gfx, lighting.sun_dir, cam.pos, renderer.revision(), |gfx, pass| renderer.draw_shadow(gfx, pass));
+
+    gfx.clear(Clear { color: Some(sky.extend(1.0)), ..default() });
     let size = gfx.size().as_vec2();
     let projection = proj::perspective(70f32.to_radians(), size.x / size.y.max(1.0), 0.1, 1000.0);
-    renderer.draw(&gfx, projection * look_to(cam.pos, cam.forward(), Vec3::Y));
+    renderer.draw(
+        &gfx,
+        &ChunkView {
+            view_proj: projection * look_to(cam.pos, cam.forward(), Vec3::Y),
+            camera: cam.pos,
+            lighting,
+            shadow: shadows.map(),
+        },
+    );
+}
+
+/// Napszak: a játék dolga, az engine csak a kész fényeket és az árnyék irányát kapja.
+#[derive(Resource)]
+struct DayCycle {
+    /// Óra, 0..24.
+    hour: f32,
+    /// Játékóra valódi másodpercenként.
+    speed: f32,
+    paused: bool,
+}
+
+impl Default for DayCycle {
+    fn default() -> Self {
+        // Egy nap 8 perc.
+        Self { hour: 9.0, speed: 24.0 / 480.0, paused: false }
+    }
+}
+
+impl DayCycle {
+    /// A nap felé mutató irány: keleten (+x) kel, délen (+z) delel 55 fok magasan, nyugaton nyugszik.
+    fn sun_dir(&self) -> Vec3 {
+        let angle = (self.hour - 6.0) / 24.0 * std::f32::consts::TAU;
+        let tilt = 35f32.to_radians();
+        vec3(angle.cos(), angle.sin() * tilt.cos(), angle.sin() * tilt.sin())
+    }
+
+    /// Nappal a nap, éjjel a hold világít (és vet árnyékot); szürkületkor egyik sem.
+    fn lighting(&self) -> Lighting {
+        let sun = self.sun_dir();
+        let day = smoothstep(-0.05, 0.2, sun.y);
+        if sun.y > 0.0 {
+            let warm = vec3(1.0, 0.55, 0.3).lerp(vec3(1.0, 0.93, 0.82), smoothstep(0.0, 0.5, sun.y));
+            Lighting { sun_dir: sun, sun_color: warm * 0.95 * smoothstep(0.0, 0.08, sun.y), ambient: ambient(day) }
+        } else {
+            let moon = -sun;
+            Lighting { sun_dir: moon, sun_color: vec3(0.16, 0.2, 0.32) * smoothstep(0.0, 0.15, moon.y), ambient: ambient(day) }
+        }
+    }
+
+    fn sky(&self) -> Vec3 {
+        let sun = self.sun_dir();
+        let night = vec3(0.02, 0.03, 0.07);
+        let dusk = vec3(0.85, 0.5, 0.35);
+        let day = vec3(0.55, 0.72, 0.9);
+        let low = night.lerp(dusk, smoothstep(-0.2, 0.0, sun.y));
+        low.lerp(day, smoothstep(0.0, 0.3, sun.y))
+    }
+}
+
+/// Semleges szórt fény nappal, kékes, sötét éjjel.
+fn ambient(day: f32) -> Vec3 {
+    vec3(0.04, 0.05, 0.09).lerp(vec3(0.34, 0.34, 0.35), day)
+}
+
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// [ / ]: idő vissza / előre (lenyomva tartva 3 óra másodpercenként), P: megállítás,
+/// - / +: lassabban / gyorsabban.
+fn control_time(mut day: ResMut<DayCycle>, keys: Res<ButtonInput<KeyCode>>, dt: Res<DeltaTime>) {
+    let dt = dt.0.as_secs_f32();
+    let before = (day.paused, day.speed);
+    if keys.just_pressed(KeyCode::KeyP) {
+        day.paused = !day.paused;
+    }
+    if keys.just_pressed(KeyCode::Minus) || keys.just_pressed(KeyCode::NumpadSubtract) {
+        day.speed /= 2.0;
+    }
+    if keys.just_pressed(KeyCode::Equal) || keys.just_pressed(KeyCode::NumpadAdd) {
+        day.speed *= 2.0;
+    }
+    let mut step = if day.paused { 0.0 } else { day.speed * dt };
+    if keys.pressed(KeyCode::BracketRight) {
+        step += 3.0 * dt;
+    }
+    if keys.pressed(KeyCode::BracketLeft) {
+        step -= 3.0 * dt;
+    }
+    day.hour = (day.hour + step).rem_euclid(24.0);
+    let scrubbed = keys.any_just_released([KeyCode::BracketLeft, KeyCode::BracketRight]);
+    if before != (day.paused, day.speed) || scrubbed {
+        let (h, m) = (day.hour as u32, (day.hour.fract() * 60.0) as u32);
+        let state = if day.paused { "megállítva" } else { "megy" };
+        eprintln!("[idő] {h:02}:{m:02}, {state}, egy nap {:.0} s", 24.0 / day.speed);
+    }
 }
 
 /// Jobbkezes nézetmátrix (a bevy_math nem exportálja a glam `look_to_mat4`-et).

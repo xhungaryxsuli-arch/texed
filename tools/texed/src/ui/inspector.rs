@@ -1,0 +1,186 @@
+//! Jobb oldal, felül: a textúra beállításai, a rétegek (alakzatok) és a kijelölt alakzat csatornái.
+
+use super::App;
+use crate::doc::Texture;
+use crate::doc::raster::{MAX_LEVELS, rasterize};
+use crate::doc::shape::{NormalMode, Shape};
+use egui::{DragValue, Slider};
+
+pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    let Some(index) = app.current else {
+        ui.label("Nincs kiválasztott textúra.");
+        return;
+    };
+    texture_settings(app, ui, index);
+    ui.separator();
+    layers(app, ui);
+    ui.separator();
+    if let Some(sel) = app.selected {
+        let paint = &mut app.paint;
+        let shape = &mut app.project.content.textures[index].tex.shapes[sel];
+        shape_settings(ui, shape, paint);
+    } else {
+        ui.weak("Nincs kijelölt alakzat.");
+    }
+    ui.separator();
+    super::palette::show(app, ui);
+}
+
+fn texture_settings(app: &mut App, ui: &mut egui::Ui, index: usize) {
+    ui.heading("Textúra");
+    let mut name = app.project.content.textures[index].name.clone();
+    ui.horizontal(|ui| {
+        ui.label("Név");
+        let edit = ui.text_edit_singleline(&mut name);
+        if edit.lost_focus() && name != app.project.content.textures[index].name {
+            match app.project.rename_texture(index, &name) {
+                Ok(new_index) => app.current = Some(new_index),
+                Err(e) => app.status = e,
+            }
+        }
+    });
+    let Some(index) = app.current else { return };
+    let tex = &mut app.project.content.textures[index].tex;
+    ui.horizontal(|ui| {
+        ui.label("Méret");
+        let old = tex.size;
+        for size in Texture::SIZES {
+            ui.selectable_value(&mut tex.size, size, format!("{size}"));
+        }
+        if tex.size != old {
+            // Az alakzatok arányosan követik a méretet.
+            let k = tex.size as f32 / old as f32;
+            for s in &mut tex.shapes {
+                s.scale(egui::Pos2::ZERO, egui::Vec2::splat(k));
+            }
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label("Szintmélység");
+        ui.add(DragValue::new(&mut tex.depth).speed(0.05).range(0.25..=8.0).suffix(" texel"))
+            .on_hover_text("Egy mélységi szint (POM) hány texel mély a játékban");
+    });
+    let maps = rasterize(tex, 1);
+    let levels = maps.levels();
+    let pom = if levels > 0 { format!("POM: {levels} szint ({} lépés)", levels) } else { "POM: nincs (nincs mélység)".into() };
+    let yes = |b: bool| if b { "van" } else { "nincs" };
+    ui.weak(format!("{pom} · normal map: {} · világítás: {}", yes(maps.has_normals()), yes(maps.has_emissive())));
+}
+
+fn layers(app: &mut App, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        ui.heading("Rétegek");
+        let Some(sel) = app.selected else { return };
+        let count = app.shapes().map_or(0, Vec::len);
+        let shapes = app.shapes_mut().unwrap();
+        if ui.small_button("⏶").on_hover_text("Feljebb").clicked() && sel + 1 < count {
+            shapes.swap(sel, sel + 1);
+            app.selected = Some(sel + 1);
+        } else if ui.small_button("⏷").on_hover_text("Lejjebb").clicked() && sel > 0 {
+            shapes.swap(sel, sel - 1);
+            app.selected = Some(sel - 1);
+        } else if ui.small_button("🗐").on_hover_text("Másolat (Ctrl+D)").clicked() {
+            let copy = Shape { name: format!("{} másolat", shapes[sel].name), ..shapes[sel].clone() };
+            shapes.insert(sel + 1, copy);
+            app.selected = Some(sel + 1);
+        } else if ui.small_button("🗑").on_hover_text("Törlés (Del)").clicked() {
+            shapes.remove(sel);
+            app.selected = None;
+        }
+    });
+    let mut clicked = None;
+    let selected = app.selected;
+    if let Some(shapes) = app.shapes_mut() {
+        egui::ScrollArea::vertical().id_salt("layers").max_height(220.0).show(ui, |ui| {
+            // Felül a legfelső réteg, mint a rajzprogramokban.
+            for (i, shape) in shapes.iter_mut().enumerate().rev() {
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut shape.visible, "");
+                    if let Some(c) = shape.color {
+                        let (rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                        ui.painter().rect_filled(rect, 2.0, egui::Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]));
+                    }
+                    let mut label = shape.name.clone();
+                    if let Some(d) = shape.depth {
+                        label += &format!("  ↓{d}");
+                    }
+                    if ui.selectable_label(selected == Some(i), label).clicked() {
+                        clicked = Some(i);
+                    }
+                });
+            }
+        });
+    }
+    if clicked.is_some() {
+        app.selected = clicked;
+        app.tools.reset();
+    }
+}
+
+/// Az alakzat három csatornája: szín, mélység, normál; mindegyik külön ki-be kapcsolható.
+fn shape_settings(ui: &mut egui::Ui, shape: &mut Shape, paint: &mut [u8; 4]) {
+    ui.heading("Alakzat");
+    ui.horizontal(|ui| {
+        ui.label("Név");
+        ui.text_edit_singleline(&mut shape.name);
+    });
+
+    ui.horizontal(|ui| {
+        let mut on = shape.color.is_some();
+        if ui.checkbox(&mut on, "Szín").changed() {
+            shape.color = on.then_some(*paint);
+        }
+        if let Some(color) = &mut shape.color
+            && ui.color_edit_button_srgba_unmultiplied(color).changed()
+        {
+            *paint = *color;
+        }
+    });
+
+    ui.horizontal(|ui| {
+        let mut on = shape.depth.is_some();
+        if ui.checkbox(&mut on, "Mélység").on_hover_text("0 = felszín, 5 = legmélyebb (POM)").changed() {
+            shape.depth = on.then_some(0);
+        }
+        if let Some(depth) = &mut shape.depth {
+            ui.add(Slider::new(depth, 0..=MAX_LEVELS));
+        }
+    });
+
+    ui.horizontal(|ui| {
+        let mut on = shape.emissive.is_some();
+        if ui.checkbox(&mut on, "Világítás").on_hover_text("A saját színével világít, fénytől és árnyéktól függetlenül").changed() {
+            shape.emissive = on.then_some(100);
+        }
+        if let Some(e) = &mut shape.emissive {
+            ui.add(Slider::new(e, 0..=100).suffix(" %"));
+        }
+    });
+
+    ui.horizontal(|ui| {
+        ui.label("Normál");
+        let mut index = shape.normal.index();
+        egui::ComboBox::from_id_salt("normal_mode").selected_text(NormalMode::NAMES[index]).show_ui(ui, |ui| {
+            for (i, name) in NormalMode::NAMES.iter().enumerate() {
+                ui.selectable_value(&mut index, i, *name);
+            }
+        });
+        if index != shape.normal.index() {
+            shape.normal = NormalMode::from_index(index);
+        }
+    });
+    match &mut shape.normal {
+        NormalMode::Tilt { direction, slope } => {
+            ui.add(Slider::new(direction, 0.0..=360.0).text("irány (°)"));
+            ui.add(Slider::new(slope, 0.0..=80.0).text("dőlés (°)"));
+        }
+        NormalMode::Dome { strength } => {
+            ui.add(Slider::new(strength, 0.0..=3.0).text("erősség"));
+        }
+        NormalMode::Auto => {
+            ui.weak("Az alatta lévő normál marad (alapból lapos); a mélység falait a POM rajzolja.");
+        }
+        NormalMode::Flat => {}
+    }
+    ui.weak(format!("{} kontúr, {} pont", shape.contours.len(), shape.contours.iter().map(Vec::len).sum::<usize>()));
+}

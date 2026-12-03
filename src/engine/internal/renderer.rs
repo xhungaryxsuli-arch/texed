@@ -1,5 +1,5 @@
 use super::Result;
-use super::depth::{DEPTH_FORMAT, DepthBuffer};
+use super::attachment::{Attachment, DEPTH_FORMAT, supported_samples};
 use super::device::{Dead, Device, FRAMES_IN_FLIGHT};
 use super::pipeline::{State, create_pipeline};
 use super::resources::{Buffer, Mips, Texture, TextureDesc};
@@ -42,6 +42,7 @@ struct PipelineKey {
     color_format: vk::Format,
     /// `UNDEFINED`, ha a pass-nak nincs mélységi csatolmánya.
     depth_format: vk::Format,
+    samples: vk::SampleCountFlags,
 }
 
 /// A GPU-n tárolt rajzolási parancsok forrása (`glMultiDrawArraysIndirect`).
@@ -138,7 +139,11 @@ pub struct Renderer {
     needs_recreate: bool,
     clear_color: [f32; 4],
     clear_depth: f32,
-    depth: DepthBuffer,
+    depth: Attachment,
+    /// MSAA esetén a multisample színkép; a swapchainre resolve-olódik. `None`: nincs MSAA.
+    msaa: Option<Attachment>,
+    /// A swapchainre rajzolás mintaszáma (a render targetek mindig 1 mintásak).
+    samples: vk::SampleCountFlags,
     /// A rajzolás célpontja: `None` a swapchain.
     active: Option<RenderTarget>,
     pipelines: HashMap<PipelineKey, vk::Pipeline>,
@@ -148,9 +153,11 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(dev: &Arc<Device>, size: (u32, u32), vsync: bool) -> Result<Self> {
+    /// `msaa`: kért mintaszám a swapchainre (1: nincs), a GPU által támogatottra szorítva.
+    pub fn new(dev: &Arc<Device>, size: (u32, u32), vsync: bool, msaa: u32) -> Result<Self> {
         let swapchain = Swapchain::new(dev, size, vsync, None)?;
-        let depth = DepthBuffer::new(dev, swapchain.extent)?;
+        let samples = supported_samples(dev, msaa);
+        let (depth, msaa) = Self::screen_attachments(dev, &swapchain, samples)?;
         let d = &dev.device;
         let mut frames = Vec::new();
         for _ in 0..FRAMES_IN_FLIGHT {
@@ -220,6 +227,8 @@ impl Renderer {
             clear_color: [0.0, 0.0, 0.0, 1.0],
             clear_depth: 1.0,
             depth,
+            msaa,
+            samples,
             active: None,
             pipelines: HashMap::new(),
             state: State::default(),
@@ -231,10 +240,30 @@ impl Renderer {
         (self.swapchain.extent.width, self.swapchain.extent.height)
     }
 
+    /// A swapchain mélységi buffere és (MSAA esetén) a multisample színképe.
+    fn screen_attachments(
+        dev: &Arc<Device>,
+        swapchain: &Swapchain,
+        samples: vk::SampleCountFlags,
+    ) -> Result<(Attachment, Option<Attachment>)> {
+        let depth = Attachment::depth(dev, swapchain.extent, samples)?;
+        let msaa = if samples == vk::SampleCountFlags::TYPE_1 {
+            None
+        } else {
+            Some(Attachment::color(dev, swapchain.extent, swapchain.format, samples)?)
+        };
+        Ok((depth, msaa))
+    }
+
+    /// Az aktív célpont mintaszáma.
+    fn pass_samples(&self) -> vk::SampleCountFlags {
+        if self.active.is_some() { vk::SampleCountFlags::TYPE_1 } else { self.samples }
+    }
+
     fn recreate(&mut self, size: (u32, u32)) -> Result<()> {
         unsafe { self.dev.device.device_wait_idle()? };
         let new = Swapchain::new(&self.dev, size, self.vsync, Some(&self.swapchain))?;
-        self.depth = DepthBuffer::new(&self.dev, new.extent)?;
+        (self.depth, self.msaa) = Self::screen_attachments(&self.dev, &new, self.samples)?;
         self.swapchain = new; // a régi itt szabadul fel
         self.size = size;
         self.needs_recreate = false;
@@ -444,6 +473,10 @@ impl Renderer {
         self.state = state;
     }
 
+    pub fn state(&self) -> State {
+        self.state
+    }
+
     pub fn format(&self) -> vk::Format {
         self.swapchain.format
     }
@@ -512,9 +545,10 @@ impl Renderer {
             state,
             color_format,
             depth_format,
+            samples: self.pass_samples(),
         };
         if !self.pipelines.contains_key(&key) {
-            let pipeline = create_pipeline(&self.dev, &sh, &layouts, &state, color_format, depth_format)
+            let pipeline = create_pipeline(&self.dev, &sh, &layouts, &state, color_format, depth_format, key.samples)
                 .unwrap_or_else(|e| panic!("pipeline létrehozása: {e}"));
             self.pipelines.insert(key.clone(), pipeline);
         }
@@ -704,10 +738,12 @@ impl Renderer {
         let d = &self.dev.device;
         let cmd = self.frames[self.frame_index].cmd;
 
-        let color_view;
+        let mut color_view;
         let color_op;
         let color_value;
         let mut depth_attachment = None; // (view, load op, clear value)
+        // MSAA: a multisample képre rajzolunk, a pass végén a swapchain képre átlagolódik.
+        let mut resolve_view = None;
 
         unsafe {
             match self.active.clone() {
@@ -731,6 +767,21 @@ impl Renderer {
                         vk::AccessFlags2::COLOR_ATTACHMENT_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
                     );
                     depth_barrier(d, cmd, self.depth.image, first);
+                    if let Some(msaa) = &self.msaa {
+                        image_barrier(
+                            d,
+                            cmd,
+                            msaa.image,
+                            if first { vk::ImageLayout::UNDEFINED } else { vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL },
+                            vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                            vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+                            if first { vk::AccessFlags2::NONE } else { vk::AccessFlags2::COLOR_ATTACHMENT_WRITE },
+                            vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+                            vk::AccessFlags2::COLOR_ATTACHMENT_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+                        );
+                        resolve_view = Some(color_view);
+                        color_view = msaa.view;
+                    }
 
                     if first {
                         color_op = vk::AttachmentLoadOp::CLEAR;
@@ -781,12 +832,19 @@ impl Renderer {
                 }
             }
 
-            let color = [vk::RenderingAttachmentInfo::default()
+            let mut color_info = vk::RenderingAttachmentInfo::default()
                 .image_view(color_view)
                 .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
                 .load_op(color_op)
                 .store_op(vk::AttachmentStoreOp::STORE)
-                .clear_value(vk::ClearValue { color: vk::ClearColorValue { float32: color_value } })];
+                .clear_value(vk::ClearValue { color: vk::ClearColorValue { float32: color_value } });
+            if let Some(resolve) = resolve_view {
+                color_info = color_info
+                    .resolve_mode(vk::ResolveModeFlags::AVERAGE)
+                    .resolve_image_view(resolve)
+                    .resolve_image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL);
+            }
+            let color = [color_info];
             let depth_info = depth_attachment.map(|(view, op, value)| {
                 vk::RenderingAttachmentInfo::default()
                     .image_view(view)
