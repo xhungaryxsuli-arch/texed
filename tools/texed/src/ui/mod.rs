@@ -179,6 +179,12 @@ impl App {
                 }
             }
             ui.separator();
+            ui.label("Szín").on_hover_text("Az új alakzatok színe; kattintásra színválasztó palettákkal");
+            let paint = self.paint;
+            if let Some(c) = palette::color_button(self, ui, "paint", paint) {
+                self.paint = c;
+            }
+            ui.separator();
             for mode in ViewMode::ALL {
                 ui.selectable_value(&mut self.canvas.mode, mode, mode.name());
             }
@@ -216,11 +222,9 @@ impl eframe::App for App {
         });
         egui::Panel::left("sidebar").default_size(250.0).resizable(true).show(ui, |ui| sidebar::show(self, ui));
         egui::Panel::right("inspector").default_size(330.0).resizable(true).show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                inspector::show(self, ui);
-                ui.separator();
-                preview_panel::show(self, ui);
-            });
+            // Az előnézet alul rögzítve (nem görgetődik el, a görgő a közelítésé), fölötte a szerkesztés.
+            egui::Panel::bottom("preview").resizable(false).show(ui, |ui| preview_panel::show(self, ui));
+            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| inspector::show(self, ui));
         });
         egui::CentralPanel::default().show(ui, |ui| canvas::show(self, ui));
 

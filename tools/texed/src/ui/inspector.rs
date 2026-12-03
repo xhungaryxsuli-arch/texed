@@ -16,14 +16,33 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     layers(app, ui);
     ui.separator();
     if let Some(sel) = app.selected {
-        let paint = &mut app.paint;
+        ui.heading("Alakzat");
         let shape = &mut app.project.content.textures[index].tex.shapes[sel];
-        shape_settings(ui, shape, paint);
+        ui.horizontal(|ui| {
+            ui.label("Név");
+            ui.text_edit_singleline(&mut shape.name);
+        });
+        color_row(app, ui, index, sel);
+        shape_settings(ui, &mut app.project.content.textures[index].tex.shapes[sel]);
     } else {
         ui.weak("Nincs kijelölt alakzat.");
     }
-    ui.separator();
-    super::palette::show(app, ui);
+}
+
+/// Szín ki/be, és a színgomb (kattintásra színválasztó palettákkal).
+fn color_row(app: &mut App, ui: &mut egui::Ui, index: usize, sel: usize) {
+    ui.horizontal(|ui| {
+        let color = app.project.content.textures[index].tex.shapes[sel].color;
+        let mut on = color.is_some();
+        if ui.checkbox(&mut on, "Szín").changed() {
+            app.project.content.textures[index].tex.shapes[sel].color = on.then_some(app.paint);
+        }
+        if let Some(c) = color.filter(|_| on)
+            && let Some(new) = super::palette::color_button(app, ui, "shape", c)
+        {
+            app.project.content.textures[index].tex.shapes[sel].color = Some(new);
+        }
+    });
 }
 
 fn texture_settings(app: &mut App, ui: &mut egui::Ui, index: usize) {
@@ -117,26 +136,8 @@ fn layers(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// Az alakzat három csatornája: szín, mélység, normál; mindegyik külön ki-be kapcsolható.
-fn shape_settings(ui: &mut egui::Ui, shape: &mut Shape, paint: &mut [u8; 4]) {
-    ui.heading("Alakzat");
-    ui.horizontal(|ui| {
-        ui.label("Név");
-        ui.text_edit_singleline(&mut shape.name);
-    });
-
-    ui.horizontal(|ui| {
-        let mut on = shape.color.is_some();
-        if ui.checkbox(&mut on, "Szín").changed() {
-            shape.color = on.then_some(*paint);
-        }
-        if let Some(color) = &mut shape.color
-            && ui.color_edit_button_srgba_unmultiplied(color).changed()
-        {
-            *paint = *color;
-        }
-    });
-
+/// Az alakzat mélysége, világítása és normálja; mindegyik külön ki-be kapcsolható (a szín: `color_row`).
+fn shape_settings(ui: &mut egui::Ui, shape: &mut Shape) {
     ui.horizontal(|ui| {
         let mut on = shape.depth.is_some();
         if ui.checkbox(&mut on, "Mélység").on_hover_text("0 = felszín, 5 = legmélyebb (POM)").changed() {

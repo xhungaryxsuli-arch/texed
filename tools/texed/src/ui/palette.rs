@@ -1,12 +1,13 @@
-//! Színpaletták panel: a globális palettákból választasz színt (az új alakzatok és a kijelölt
-//! alakzat színe lesz), az aktuális színt hozzáadhatod a palettához, és új palettát nyithatsz.
-//! Alatta a projektben már használt színek, hogy egy meglévő árnyalat könnyen újra elérhető legyen.
+//! Színválasztó palettákkal: a színgombra kattintva felugrik a színkör, alatta a globális
+//! paletták (kattintás: használat, jobb katt.: eltávolítás), „＋ a palettához”, új paletta, és a
+//! projektben már használt színek.
 
 use super::App;
 use crate::doc::palette::{Color, Palette};
-use egui::{Color32, Sense, Stroke, StrokeKind, vec2};
+use egui::color_picker::{Alpha, color_picker_color32};
+use egui::{Color32, Popup, PopupCloseBehavior, Sense, Stroke, StrokeKind, vec2};
 
-const SWATCH: f32 = 22.0;
+const SWATCH: f32 = 20.0;
 
 #[derive(Default)]
 pub struct State {
@@ -14,84 +15,99 @@ pub struct State {
     pub active: usize,
 }
 
-pub fn show(app: &mut App, ui: &mut egui::Ui) {
-    ui.heading("Színpaletta");
+/// Színgomb a palettás színválasztóval. Visszaadja az új színt, ha változott.
+pub fn color_button(app: &mut App, ui: &mut egui::Ui, id: &str, color: Color) -> Option<Color> {
+    let popup_id = ui.make_persistent_id(("color_popup", id));
+    let fill = to_color32(color);
+    let (rect, mut button) = ui.allocate_exact_size(vec2(40.0, 18.0), Sense::click());
+    ui.painter().rect_filled(rect, 3.0, fill);
+    let open = Popup::is_id_open(ui.ctx(), popup_id);
+    let stroke = if open { ui.visuals().selection.stroke } else { ui.visuals().widgets.inactive.fg_stroke };
+    ui.painter().rect_stroke(rect, 3.0, stroke, StrokeKind::Inside);
+    button = button.on_hover_text("Kattints: színválasztó és paletták");
+
+    let mut result = None;
+    Popup::menu(&button).id(popup_id).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        ui.set_width(290.0);
+        ui.spacing_mut().slider_width = 260.0;
+        let mut c32 = fill;
+        if color_picker_color32(ui, &mut c32, Alpha::OnlyBlend) {
+            result = Some(c32.to_srgba_unmultiplied());
+        }
+        ui.separator();
+        let current = result.unwrap_or(color);
+        if let Some(c) = palettes_ui(app, ui, current) {
+            result = Some(c);
+        }
+    });
+    if let Some(c) = result {
+        app.paint = c;
+    }
+    result.filter(|c| *c != color)
+}
+
+/// A paletták a színválasztó alatt. Visszaadja a kiválasztott színt.
+fn palettes_ui(app: &mut App, ui: &mut egui::Ui, current: Color) -> Option<Color> {
     let count = app.palettes.palettes.len();
     app.palette.active = app.palette.active.min(count.saturating_sub(1));
     let mut changed = false;
+    let mut picked = None;
 
-    ui.horizontal(|ui| {
-        let active = app.palette.active;
-        egui::ComboBox::from_id_salt("palette").selected_text(&app.palettes.palettes[active].name).show_ui(ui, |ui| {
-            for (i, p) in app.palettes.palettes.iter().enumerate() {
-                ui.selectable_value(&mut app.palette.active, i, &p.name);
-            }
-        });
+    // Palettaválasztó fülek (nem lenyíló, hogy ne nyíljon popup a popupban).
+    ui.horizontal_wrapped(|ui| {
+        for i in 0..count {
+            let name = app.palettes.palettes[i].name.clone();
+            ui.selectable_value(&mut app.palette.active, i, name);
+        }
         if ui.small_button("＋").on_hover_text("Új, üres paletta").clicked() {
-            let name = format!("Paletta {}", count + 1);
-            app.palettes.palettes.push(Palette { name, colors: Vec::new() });
+            app.palettes.palettes.push(Palette { name: format!("Paletta {}", count + 1), colors: Vec::new() });
             app.palette.active = count;
             changed = true;
         }
+    });
+    let active = app.palette.active;
+
+    let mut remove = None;
+    swatches(ui, &app.palettes.palettes[active].colors, current, "kattintás: használat · jobb katt.: eltávolítás", |i, c, r| {
+        if r.clicked() {
+            picked = Some(c);
+        }
+        if r.secondary_clicked() {
+            remove = Some(i);
+        }
+    });
+    if app.palettes.palettes[active].colors.is_empty() {
+        ui.weak("Üres paletta: válassz színt, és „＋ a palettához”.");
+    }
+
+    ui.horizontal(|ui| {
+        let colors = &app.palettes.palettes[active].colors;
+        if ui.add_enabled(!colors.contains(&current), egui::Button::new("＋ a palettához")).clicked() {
+            app.palettes.palettes[active].colors.push(current);
+            changed = true;
+        }
+        changed |= ui.add(egui::TextEdit::singleline(&mut app.palettes.palettes[active].name).desired_width(100.0)).lost_focus();
         if count > 1 && ui.small_button("🗑").on_hover_text("A paletta törlése").clicked() {
             app.palettes.palettes.remove(active);
             app.palette.active = active.saturating_sub(1);
             changed = true;
         }
     });
-    let active = app.palette.active;
-    ui.horizontal(|ui| {
-        ui.label("Név");
-        changed |= ui.text_edit_singleline(&mut app.palettes.palettes[active].name).lost_focus();
-    });
-
-    ui.horizontal(|ui| {
-        ui.label("Aktuális");
-        if ui.color_edit_button_srgba_unmultiplied(&mut app.paint).changed() {
-            let paint = app.paint;
-            apply(app, paint);
-        }
-        let colors = &mut app.palettes.palettes[active].colors;
-        let present = colors.contains(&app.paint);
-        if ui.add_enabled(!present, egui::Button::new("＋ a palettához")).on_hover_text("Az aktuális szín hozzáadása az aktív palettához").clicked() {
-            colors.push(app.paint);
-            changed = true;
-        }
-    });
-
-    let mut picked = None;
-    let mut remove = None;
-    swatches(ui, "palette_colors", &app.palettes.palettes[active].colors, app.paint, |i, color, response| {
-        if response.clicked() {
-            picked = Some(color);
-        }
-        response.context_menu(|ui| {
-            if ui.button("Eltávolítás a palettából").clicked() {
-                remove = Some(i);
-                ui.close();
-            }
-        });
-    });
-    if app.palettes.palettes[active].colors.is_empty() {
-        ui.weak("Üres paletta: válassz színt, és „＋ a palettához”.");
-    }
 
     let used = used_colors(app);
     let mut add = None;
     egui::CollapsingHeader::new(format!("A projekt színei ({})", used.len())).id_salt("used_colors").show(ui, |ui| {
-        swatches(ui, "used_colors", &used, app.paint, |_, color, response| {
-            if response.clicked() {
-                picked = Some(color);
+        swatches(ui, &used, current, "kattintás: használat · jobb katt.: a palettához", |_, c, r| {
+            if r.clicked() {
+                picked = Some(c);
             }
-            response.context_menu(|ui| {
-                if ui.button("Hozzáadás a palettához").clicked() {
-                    add = Some(color);
-                    ui.close();
-                }
-            });
+            if r.secondary_clicked() {
+                add = Some(c);
+            }
         });
     });
 
+    let active = app.palette.active;
     if let Some(i) = remove {
         app.palettes.palettes[active].colors.remove(i);
         changed = true;
@@ -100,20 +116,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         app.palettes.palettes[active].colors.push(c);
         changed = true;
     }
-    if let Some(c) = picked {
-        apply(app, c);
-    }
     if changed && let Err(e) = app.palettes.save(&app.project.assets) {
         app.status = format!("a paletta mentése nem sikerült: {e}");
     }
-}
-
-/// A szín legyen az aktuális, és ha van kijelölt alakzat, az is ezt kapja.
-fn apply(app: &mut App, color: Color) {
-    app.paint = color;
-    if let (Some(t), Some(s)) = (app.current, app.selected) {
-        app.project.content.textures[t].tex.shapes[s].color = Some(color);
-    }
+    picked
 }
 
 /// Az összes textúra összes alakzatának színe, ismétlés nélkül, világosság szerint.
@@ -128,23 +134,24 @@ fn used_colors(app: &App) -> Vec<Color> {
     out
 }
 
-fn swatches(ui: &mut egui::Ui, id: &str, colors: &[Color], current: Color, mut on: impl FnMut(usize, Color, &egui::Response)) {
-    ui.push_id(id, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
-            for (i, &c) in colors.iter().enumerate() {
-                let (rect, response) = ui.allocate_exact_size(vec2(SWATCH, SWATCH), Sense::click());
-                let fill = Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]);
-                ui.painter().rect_filled(rect, 3.0, fill);
-                let stroke = if c == current {
-                    Stroke::new(2.0, ui.visuals().selection.stroke.color)
-                } else {
-                    Stroke::new(1.0, Color32::from_gray(20))
-                };
-                ui.painter().rect_stroke(rect, 3.0, stroke, StrokeKind::Inside);
-                let response = response.on_hover_text(format!("#{:02x}{:02x}{:02x} · katt.: használat · jobb katt.: menü", c[0], c[1], c[2]));
-                on(i, c, &response);
-            }
-        });
+fn to_color32(c: Color) -> Color32 {
+    Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3])
+}
+
+fn swatches(ui: &mut egui::Ui, colors: &[Color], current: Color, help: &str, mut on: impl FnMut(usize, Color, &egui::Response)) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
+        for (i, &c) in colors.iter().enumerate() {
+            let (rect, response) = ui.allocate_exact_size(vec2(SWATCH, SWATCH), Sense::click());
+            ui.painter().rect_filled(rect, 3.0, to_color32(c));
+            let stroke = if c == current {
+                Stroke::new(2.0, ui.visuals().selection.stroke.color)
+            } else {
+                Stroke::new(1.0, Color32::from_gray(20))
+            };
+            ui.painter().rect_stroke(rect, 3.0, stroke, StrokeKind::Inside);
+            let response = response.on_hover_text(format!("#{:02x}{:02x}{:02x} · {help}", c[0], c[1], c[2]));
+            on(i, c, &response);
+        }
     });
 }
