@@ -1,8 +1,10 @@
 //! Chunk meshelés: minden látható blokk-oldal egy `Face` (8 bájt), sarkonkénti AO-val.
 
 use crate::engine::blocks::{Side, TileId};
+use super::prism::{PrismDef, face_map, placed_size};
 use crate::engine::chunks::{CHUNK_SIZE, Chunk, Chunks};
-use bevy_math::{IVec3, UVec3};
+use bevy_math::{IVec3, UVec3, Vec3};
+use std::collections::HashMap;
 use bytemuck::{Pod, Zeroable};
 
 /// Egy látható blokk-oldal, instancolt quadként.
@@ -63,19 +65,8 @@ pub const CORNERS: [[[i32; 3]; 4]; 6] = [
 /// határán a szomszéd chunkból néz (ha az nincs betöltve, levegőnek veszi). `ao`: sarkonkénti
 /// takarás számítása (a szomszéd chunkokból is, átlósan).
 pub fn build_faces(chunks: &Chunks, chunk: &Chunk, block_tiles: &[[TileId; 6]], ao: bool) -> Vec<Face> {
-    // A 3x3x3 környező chunk (a középső maga a chunk), hogy a határon túli blokkok is olcsók legyenek.
-    let near: [Option<&Chunk>; 27] = std::array::from_fn(|i| {
-        let d = IVec3::new(i as i32 % 3, i as i32 / 3 % 3, i as i32 / 9) - 1;
-        if d == IVec3::ZERO { Some(chunk) } else { chunks.at(chunk.pos() + d).and_then(|h| chunks.get(h)) }
-    });
-    let size = IVec3::splat(CHUNK_SIZE as i32);
-    let solid = |p: IVec3| -> bool {
-        if let Some(b) = chunk.try_get(p) {
-            return !b.is_air();
-        }
-        let d = p.div_euclid(size) + 1;
-        near[(d.x + d.y * 3 + d.z * 9) as usize].is_some_and(|c| !c.get(p.rem_euclid(size).as_uvec3()).is_air())
-    };
+    let near = Near::new(chunks, chunk);
+    let solid = |p: IVec3| near.solid(p);
 
     let mut faces = Vec::new();
     for y in 0..CHUNK_SIZE {
@@ -119,6 +110,168 @@ pub fn build_faces(chunks: &Chunks, chunk: &Chunk, block_tiles: &[[TileId; 6]], 
         }
     }
     faces
+}
+
+/// A chunk és a 26 szomszédja: egy blokk tömörsége chunkhatáron át is olcsón kérdezhető.
+struct Near<'a> {
+    chunk: &'a Chunk,
+    near: [Option<&'a Chunk>; 27],
+}
+
+impl<'a> Near<'a> {
+    fn new(chunks: &'a Chunks, chunk: &'a Chunk) -> Self {
+        let near = std::array::from_fn(|i| {
+            let d = IVec3::new(i as i32 % 3, i as i32 / 3 % 3, i as i32 / 9) - 1;
+            if d == IVec3::ZERO { Some(chunk) } else { chunks.at(chunk.pos() + d).and_then(|h| chunks.get(h)) }
+        });
+        Self { chunk, near }
+    }
+
+    /// Tömör-e a blokk (chunk-koordinátában, a chunkon kívül is); a be nem töltött levegő.
+    fn solid(&self, p: IVec3) -> bool {
+        if let Some(b) = self.chunk.try_get(p) {
+            return !b.is_air();
+        }
+        let size = IVec3::splat(CHUNK_SIZE as i32);
+        let d = p.div_euclid(size) + 1;
+        self.near[(d.x + d.y * 3 + d.z * 9) as usize].is_some_and(|c| !c.get(p.rem_euclid(size).as_uvec3()).is_air())
+    }
+}
+
+/// Egy lerakott Prism egy oldala, instancolt quadként (32 bájt). A quad az `min` + `size` doboz
+/// `side` oldala; a csempe `uv` része (u8 / 255-ödekben, bal-fent / jobb-lent) kerül rá.
+///
+/// `meta`: `side | rot << 3 | tile << 5` (rot: a csempe-sarkok eltolása elforgatott Prismnél).
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, PartialEq, Debug)]
+pub struct PrismFace {
+    pub min: [f32; 3],
+    pub meta: u32,
+    pub size: [f32; 3],
+    pub uv: u32,
+}
+crate::impl_vertex!(PrismFace { min: F32x3, meta: U32, size: F32x3, uv: U32 });
+
+impl PrismFace {
+    pub fn new(min: Vec3, size: Vec3, side: Side, rot: u8, tile: TileId, uv: [f32; 4]) -> Self {
+        let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+        Self {
+            min: min.to_array(),
+            meta: side as u32 | (rot as u32) << 3 | (tile.0 as u32) << 5,
+            size: size.to_array(),
+            uv: q(uv[0]) | q(uv[1]) << 8 | q(uv[2]) << 16 | q(uv[3]) << 24,
+        }
+    }
+
+    pub fn side(&self) -> u32 {
+        self.meta & 7
+    }
+}
+
+const EPS: f32 = 1e-4;
+
+/// A doboz által érintett cellák (min..=max, egész koordináta).
+fn cells_of(min: Vec3, max: Vec3) -> (IVec3, IVec3) {
+    ((min + EPS).floor().as_ivec3(), ((max - EPS).ceil().as_ivec3() - 1).max((min + EPS).floor().as_ivec3()))
+}
+
+/// Egy chunk lerakott Prismjeinek látható oldalai. Egy oldal kimarad, ha egy cellahatárra esik, és
+/// a túloldalon végig tömör blokk áll, vagy egy másik Prism fedi le pontosan (a chunk Prismjei közt).
+pub fn build_prism_faces(chunks: &Chunks, chunk: &Chunk, defs: &[PrismDef]) -> Vec<PrismFace> {
+    let placed = chunk.prisms();
+    if placed.is_empty() {
+        return Vec::new();
+    }
+    let near = Near::new(chunks, chunk);
+    // Minden Prism: a doboza lerakva.
+    let boxes: Vec<Option<(Vec3, Vec3)>> =
+        placed.iter().map(|p| defs.get(p.prism.0 as usize).map(|d| (p.pos, p.pos + placed_size(d.size, p.facing)))).collect();
+    // Cella -> az azt érintő Prismek (a Prism-Prism takaráshoz).
+    let mut by_cell: HashMap<IVec3, Vec<u32>> = HashMap::new();
+    for (i, b) in boxes.iter().enumerate() {
+        let Some((min, max)) = b else { continue };
+        let (lo, hi) = cells_of(*min, *max);
+        for z in lo.z..=hi.z {
+            for y in lo.y..=hi.y {
+                for x in lo.x..=hi.x {
+                    by_cell.entry(IVec3::new(x, y, z)).or_default().push(i as u32);
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    for (i, p) in placed.iter().enumerate() {
+        let (Some(def), Some((min, max))) = (defs.get(p.prism.0 as usize), boxes[i]) else { continue };
+        let map = face_map(p.facing);
+        for (model_side, (side, rot)) in map.into_iter().enumerate() {
+            let Some(face) = def.faces[model_side] else { continue };
+            let axis = match side {
+                Side::Top | Side::Bottom => 1,
+                Side::North | Side::South => 2,
+                Side::East | Side::West => 0,
+            };
+            let positive = side.normal()[axis] > 0;
+            let plane = if positive { max[axis] } else { min[axis] };
+            // A cellahatáron fekvő oldalt a túloldali cellák takarhatják.
+            if (plane - plane.round()).abs() < EPS {
+                let mut lo = min;
+                let mut hi = max;
+                lo[axis] = plane;
+                hi[axis] = plane;
+                let (mut clo, mut chi) = cells_of(lo, hi);
+                let outside = plane.round() as i32 - if positive { 0 } else { 1 };
+                clo[axis] = outside;
+                chi[axis] = outside;
+                let mut covered = true;
+                'cells: for z in clo.z..=chi.z {
+                    for y in clo.y..=chi.y {
+                        for x in clo.x..=chi.x {
+                            let cell = IVec3::new(x, y, z);
+                            if near.solid(cell) {
+                                continue;
+                            }
+                            // Nem tömör: egy szomszéd Prism a teljes cella-részletet fedheti? Csak ha a
+                            // fedés az egész oldalra szól, lásd lent; itt a cella nem takar.
+                            covered = false;
+                            break 'cells;
+                        }
+                    }
+                }
+                if covered {
+                    continue;
+                }
+                // Egy szomszéd Prism pontosan fedi-e (a túloldali lapja ugyanabban a síkban, és nagyobb).
+                let mut hidden = false;
+                'q: for z in clo.z..=chi.z {
+                    for y in clo.y..=chi.y {
+                        for x in clo.x..=chi.x {
+                            for &q in by_cell.get(&IVec3::new(x, y, z)).into_iter().flatten() {
+                                let Some((qmin, qmax)) = boxes[q as usize] else { continue };
+                                if q as usize == i {
+                                    continue;
+                                }
+                                let q_plane = if positive { qmin[axis] } else { qmax[axis] };
+                                if (q_plane - plane).abs() > EPS {
+                                    continue;
+                                }
+                                let inside = (0..3).filter(|&a| a != axis).all(|a| qmin[a] <= min[a] + EPS && qmax[a] >= max[a] - EPS);
+                                if inside {
+                                    hidden = true;
+                                    break 'q;
+                                }
+                            }
+                        }
+                    }
+                }
+                if hidden {
+                    continue;
+                }
+            }
+            out.push(PrismFace::new(min, max - min, side, rot, face.tile, face.uv));
+        }
+    }
+    out
 }
 
 /// A klasszikus voxel AO: két oldalszomszéd együtt teljesen besötétít, különben a tömörek száma számít.

@@ -8,7 +8,7 @@ use super::library::EntityLibrary;
 use super::model::UNITS_PER_BLOCK;
 use super::pose::{PartPose, Pose, Skeleton};
 use crate::engine::assets::Assets;
-use crate::engine::chunk_renderer::{ChunkView, GpuTile};
+use crate::engine::chunk_renderer::{ChunkView, Frustum, GpuTile};
 use crate::engine::internal::{Buffer, BufferDesc, Filter, Format, Graphics, Mips, Shader, ShaderSource, Texture, TextureDesc, Wrap};
 use crate::engine::shadow_renderer::{CASCADES, ShadowPass};
 use bevy_ecs::lifecycle::HookContext;
@@ -81,6 +81,8 @@ struct Instance {
     model: ModelId,
     transform: Mat4,
     visible: bool,
+    /// Az utolsó változás időpontja (`EntityRenderer::tick`): az árnyék ebből tudja, kell-e újra.
+    tick: u64,
     animator: Animator,
     /// A játék saját módosításai részenként, az animáció fölött (fejfordítás, célzás).
     overrides: Vec<PartPose>,
@@ -102,7 +104,20 @@ struct Frame {
     revision: u64,
     bones: Option<Buffer>,
     batches: Vec<Batch>,
+    /// A frame mátrixai és példányai (helyükkel), hogy az árnyék csak a közeliekkel dolgozhasson.
+    cpu: Vec<Mat4>,
+    items: Vec<Item>,
 }
+
+/// Egy példány a frame-ben: melyik batch, hol kezdődnek a csontjai, és hol van a világban.
+struct Item {
+    batch: usize,
+    start: usize,
+    pos: Vec3,
+}
+
+/// A mozgó vetők árnyéka ennyivel a kaszkád sugarán túlról is számít (a modell mérete miatt).
+const DYNAMIC_MARGIN: f32 = 4.0;
 
 #[derive(Resource)]
 pub struct EntityRenderer {
@@ -115,8 +130,29 @@ pub struct EntityRenderer {
     free: Vec<u32>,
     /// Minden változással nő (példány, animáció); az árnyék és a feltöltés ebből tudja, kell-e újra.
     revision: u64,
+    /// Az `update`-ek száma.
+    tick: u64,
     frame: Mutex<Frame>,
+    /// Mozdulatlan csoportok (chunkonként); csak a saját változásukkor nő a revíziójuk.
+    groups: Vec<Option<Group>>,
+    free_groups: Vec<u32>,
+    static_revision: u64,
 }
+
+/// Mozdulatlan példányok egy csoportja (egy chunk Prismjei és BlockEntityi): a mátrixaik egyszer
+/// számolódnak, egy GPU-bufferben vannak, és a csoport egy téglatesttel kerül a látótér-vágásra.
+struct Group {
+    min: Vec3,
+    max: Vec3,
+    bones: Vec<Mat4>,
+    batches: Vec<Batch>,
+    buffer: Mutex<Option<Buffer>>,
+}
+
+/// Egy mozdulatlan csoport azonosítója (`EntityRenderer::add_static_group`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct StaticGroupId(u32);
+
 
 fn pixel_exact(desc: TextureDesc<'_>) -> TextureDesc<'_> {
     TextureDesc { filter: Filter::Nearest, mips: Mips::None, wrap: Wrap::Clamp, ..desc }
@@ -150,6 +186,10 @@ impl EntityRenderer {
         let mut gpu_faces = Vec::new();
         let mut models = Vec::new();
         for (name, model) in &library.models {
+            // A Prismek a chunk mesh-be sülnek (`ChunkRenderer::register_prisms`).
+            if model.kind == super::model::ModelKind::Prism {
+                continue;
+            }
             let skeleton = match Skeleton::new(model) {
                 Ok(s) => s,
                 Err(e) => {
@@ -205,7 +245,11 @@ impl EntityRenderer {
             slots: Vec::new(),
             free: Vec::new(),
             revision: 0,
-            frame: Mutex::new(Frame { revision: u64::MAX, bones: None, batches: Vec::new() }),
+            tick: 0,
+            frame: Mutex::new(Frame { revision: u64::MAX, bones: None, batches: Vec::new(), cpu: Vec::new(), items: Vec::new() }),
+            groups: Vec::new(),
+            free_groups: Vec::new(),
+            static_revision: 0,
         }
     }
 
@@ -222,7 +266,7 @@ impl EntityRenderer {
     /// Új példány nyugalmi pózban. A handle-t érdemes egy Bevy-entitásra tenni komponensként.
     pub fn spawn(&mut self, model: ModelId, transform: Mat4) -> EntityRenderHandle {
         let parts = self.models[model.0 as usize].part_names.len();
-        let instance = Instance { model, transform, visible: true, animator: Animator::default(), overrides: vec![PartPose::REST; parts] };
+        let instance = Instance { model, transform, visible: true, tick: self.tick, animator: Animator::default(), overrides: vec![PartPose::REST; parts] };
         self.revision += 1;
         match self.free.pop() {
             Some(slot) => {
@@ -257,6 +301,7 @@ impl EntityRenderer {
     pub fn get_mut(&mut self, handle: &EntityRenderHandle) -> Option<EntityMut<'_>> {
         let slot = self.slots.get_mut(handle.slot as usize).filter(|s| s.generation == handle.generation)?;
         let instance = slot.instance.as_mut()?;
+        instance.tick = self.tick;
         self.revision += 1;
         Some(EntityMut { model: &self.models[instance.model.0 as usize], instance })
     }
@@ -275,6 +320,84 @@ impl EntityRenderer {
         self.revision
     }
 
+    /// A `center` körüli, `radius` sugarú területen levő példányok változásainak jele: csak akkor
+    /// változik, ha a közelben mozog, animálódik, jön vagy megy valami. Ezt kell a
+    /// `ShadowRevision::dynamic`-ba adni (a `ShadowRenderer::dynamic_radius` sugárral), hogy a távoli
+    /// mozgás ne rajzoltassa újra a mozgó vetők kaszkádját.
+    pub fn dynamic_revision_near(&self, center: Vec3, radius: f32) -> u64 {
+        let reach = radius + DYNAMIC_MARGIN;
+        self.slots
+            .iter()
+            .filter_map(|s| s.instance.as_ref())
+            .filter(|i| i.visible && i.transform.w_axis.truncate().distance(center) <= reach)
+            .fold(0u64, |sum, i| sum.wrapping_add(i.tick + 1))
+    }
+
+    /// A mozdulatlan csoportok változásaival nő. Ezek az árnyék minden kaszkádjába rajzolódnak,
+    /// ezért a `ShadowRevision::world`-be kell számítani.
+    pub fn static_revision(&self) -> u64 {
+        self.static_revision
+    }
+
+    /// Mozdulatlan példányok egy csoportja (modell, modell → világ mátrix). A mátrixok egyszer
+    /// számolódnak, a csoport egy bufferben van, és `min`..`max` téglatesttel vágódik a látótérre:
+    /// egy chunk Prismjei és BlockEntityi egy csoport. Egy modell példányai egy draw hívásban.
+    pub fn add_static_group(&mut self, instances: &[(ModelId, Mat4)], min: Vec3, max: Vec3) -> StaticGroupId {
+        let mut order: Vec<usize> = (0..instances.len()).collect();
+        order.sort_by_key(|&i| instances[i].0.0);
+        let units = Mat4::from_scale(Vec3::splat(1.0 / UNITS_PER_BLOCK));
+        let (mut bones, mut batches): (Vec<Mat4>, Vec<Batch>) = (Vec::new(), Vec::new());
+        for i in order {
+            let (model, transform) = instances[i];
+            let data = &self.models[model.0 as usize];
+            let parts = data.skeleton.len();
+            match batches.last_mut() {
+                Some(b) if b.model == model.0 as usize => b.count += 1,
+                _ => batches.push(Batch { model: model.0 as usize, count: 1, bone_base: bones.len() as u32 }),
+            }
+            let start = bones.len();
+            bones.resize(start + parts, Mat4::IDENTITY);
+            data.skeleton.matrices(&Pose::rest(parts), transform * units, &mut bones[start..]);
+        }
+        let group = Group { min, max, bones, batches, buffer: Mutex::new(None) };
+        self.static_revision += 1;
+        match self.free_groups.pop() {
+            Some(slot) => {
+                self.groups[slot as usize] = Some(group);
+                StaticGroupId(slot)
+            }
+            None => {
+                self.groups.push(Some(group));
+                StaticGroupId(self.groups.len() as u32 - 1)
+            }
+        }
+    }
+
+    pub fn remove_static_group(&mut self, id: StaticGroupId) {
+        if self.groups.get_mut(id.0 as usize).and_then(Option::take).is_some() {
+            self.free_groups.push(id.0);
+            self.static_revision += 1;
+        }
+    }
+
+    /// Hány mozdulatlan csoport és példány él.
+    pub fn static_stats(&self) -> (usize, usize) {
+        let live = self.groups.iter().flatten();
+        (live.clone().count(), live.map(|g| g.batches.iter().map(|b| b.count as usize).sum::<usize>()).sum())
+    }
+
+    /// A látható csoportok rajzolása `shader`-rel.
+    fn draw_groups(&self, gfx: &Graphics, shader: &Shader, view_proj: Mat4, sphere: Option<(Vec3, f32)>) {
+        let frustum = Frustum::new(view_proj);
+        let near = |g: &Group| sphere.is_none_or(|(c, r)| c.clamp(g.min, g.max).distance_squared(c) <= r * r);
+        for group in self.groups.iter().flatten().filter(|g| frustum.sees(g.min, g.max) && near(g)) {
+            let mut slot = group.buffer.lock().unwrap();
+            let buffer = slot.get_or_insert_with(|| gfx.buffer(&group.bones, BufferDesc::storage()));
+            shader.buffer("bones", buffer);
+            self.draw_batches(gfx, shader, &group.batches);
+        }
+    }
+
     pub fn shader(&self) -> &Shader {
         &self.shader
     }
@@ -282,8 +405,12 @@ impl EntityRenderer {
     /// Az animációk léptetése (az `EntityPlugin` hívja frame-enként).
     pub fn update(&mut self, dt: f32) {
         let mut animating = false;
+        self.tick += 1;
         for instance in self.slots.iter_mut().filter_map(|s| s.instance.as_mut()) {
-            animating |= instance.animator.update(dt, &self.models[instance.model.0 as usize].clips);
+            if instance.animator.update(dt, &self.models[instance.model.0 as usize].clips) {
+                instance.tick = self.tick;
+                animating = true;
+            }
         }
         if animating {
             self.revision += 1;
@@ -293,11 +420,8 @@ impl EntityRenderer {
     /// A példányok kirajzolása, modellenként egy draw hívással. A mélységi tesztet és a cullingot a
     /// hívó állítja (`gfx.state`), mint a chunkoknál.
     pub fn draw(&self, gfx: &Graphics, view: &EntityView) {
-        let frame = self.prepare(gfx);
-        let Some(bones) = &frame.bones else { return };
         let light = view.lighting;
         let s = &self.shader;
-        s.buffer("bones", bones);
         s.uniform("view_proj", view.view_proj);
         s.uniform("sun_dir", light.sun_dir.normalize_or_zero());
         s.uniform("sun_color", light.sun_color);
@@ -318,20 +442,45 @@ impl EntityRenderer {
                 s.uniform("shadows", 0u32);
             }
         }
-        self.draw_batches(gfx, s, &frame.batches);
+        self.draw_groups(gfx, s, view.view_proj, None);
+        let frame = self.prepare(gfx);
+        if let Some(bones) = &frame.bones {
+            s.buffer("bones", bones);
+            self.draw_batches(gfx, s, &frame.batches);
+        }
     }
 
     /// Rajzolás az árnyéktérképbe (`ShadowRenderer::render` closure-jéből). Csak a dinamikus
     /// kaszkádokba rajzol (`ShadowPass::dynamic`), mert a példányok frame-enként mozognak.
     pub fn draw_shadow(&self, gfx: &Graphics, pass: &ShadowPass) {
+        // A mozdulatlanok minden kaszkádba (a `static_revision` a világ revíziójába számít).
+        self.shadow_shader.uniform("view_proj", pass.view_proj);
+        self.draw_groups(gfx, &self.shadow_shader, pass.view_proj, Some((pass.center, pass.radius)));
         if !pass.dynamic {
             return;
         }
+        // Csak a kaszkád területén levő példányok: a távoliak árnyéka úgysem látszik.
         let frame = self.prepare(gfx);
-        let Some(bones) = &frame.bones else { return };
-        self.shadow_shader.buffer("bones", bones);
-        self.shadow_shader.uniform("view_proj", pass.view_proj);
-        self.draw_batches(gfx, &self.shadow_shader, &frame.batches);
+        let reach = pass.radius + DYNAMIC_MARGIN;
+        let (mut bones, mut batches): (Vec<Mat4>, Vec<Batch>) = (Vec::new(), Vec::new());
+        for (bi, b) in frame.batches.iter().enumerate() {
+            let parts = self.models[b.model].skeleton.len();
+            let base = bones.len() as u32;
+            let mut count = 0;
+            for item in frame.items.iter().filter(|it| it.batch == bi && it.pos.distance(pass.center) <= reach) {
+                bones.extend_from_slice(&frame.cpu[item.start..item.start + parts]);
+                count += 1;
+            }
+            if count > 0 {
+                batches.push(Batch { model: b.model, count, bone_base: base });
+            }
+        }
+        if bones.is_empty() {
+            return;
+        }
+        let buffer = gfx.dynamic_buffer(&bones, BufferDesc::storage());
+        self.shadow_shader.buffer("bones", &buffer);
+        self.draw_batches(gfx, &self.shadow_shader, &batches);
     }
 
     fn draw_batches(&self, gfx: &Graphics, shader: &Shader, batches: &[Batch]) {
@@ -356,6 +505,7 @@ impl EntityRenderer {
         }
         let mut bones: Vec<Mat4> = Vec::new();
         let mut batches = Vec::new();
+        let mut items = Vec::new();
         let mut pose = Pose::default();
         let units = Mat4::from_scale(Vec3::splat(1.0 / UNITS_PER_BLOCK));
         for (mi, model) in self.models.iter().enumerate() {
@@ -373,6 +523,7 @@ impl EntityRenderer {
                 let start = bones.len();
                 bones.resize(start + parts, Mat4::IDENTITY);
                 model.skeleton.matrices(&pose, instance.transform * units, &mut bones[start..]);
+                items.push(Item { batch: batches.len(), start, pos: instance.transform.w_axis.truncate() });
                 count += 1;
             }
             if count > 0 {
@@ -380,6 +531,8 @@ impl EntityRenderer {
             }
         }
         frame.bones = (!bones.is_empty()).then(|| gfx.dynamic_buffer(&bones, BufferDesc::storage()));
+        frame.cpu = bones;
+        frame.items = items;
         frame.batches = batches;
         frame.revision = self.revision;
         frame

@@ -1,0 +1,17 @@
+(
+    kind: Prism,
+    parts: [
+        (
+            name: "prism",
+            pivot: (0.0, 0.0, 0.0),
+            cubes: [
+                (
+                    from: (0.0, 0.0, 0.0),
+                    size: (16.0, 16.0, 16.0),
+                    faces: (Some((texture: "log_top")), Some((texture: "log_top")), Some((texture: "log_bark")), Some((texture: "log_bark")), Some((texture: "log_bark")), Some((texture: "log_bark"))),
+                ),
+            ],
+        ),
+    ],
+    animations: [],
+)

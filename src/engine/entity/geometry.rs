@@ -111,7 +111,7 @@ mod tests {
     fn south_face_points_out_and_maps_the_whole_texture() {
         let mut part = Part::new("p", None, [0.0; 3]);
         part.cubes.push(Cube::new([0.0, 0.0, 0.0], [4.0, 2.0, 6.0], "t"));
-        let model = EntityModel { parts: vec![part], animations: Vec::new() };
+        let model = EntityModel { parts: vec![part], ..Default::default() };
         let faces = faces(&model, |_| Some(Vec2::new(8.0, 4.0)));
         assert_eq!(faces.len(), 6);
         let south = faces.iter().find(|f| f.side == Side::South).unwrap();

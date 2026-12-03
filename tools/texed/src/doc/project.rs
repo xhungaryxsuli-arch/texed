@@ -311,8 +311,11 @@ pub struct Baked {
 /// A blokkok atlasza: minden textúra, amit blokk használ, vagy amit semmi (hogy a még be nem
 /// osztott csempék is a helyükön legyenek); a csak entitásokon használtak nem.
 pub fn bake(content: &Content) -> Baked {
+    // A Prismek a chunk mesh-be sülnek, ezért a textúráik a blokkok atlaszába kerülnek.
+    let prism = |e: &Entity| e.model.kind == f::engine::ModelKind::Prism;
     let entity_only = |name: &str| {
         !content.blocks.iter().any(|b| b.sides.iter().any(|s| s == name))
+            && !content.entities.iter().any(|e| prism(e) && e.model.textures().iter().any(|t| t == name))
             && content.entities.iter().any(|e| e.model.textures().iter().any(|t| t == name))
     };
     let entries: Vec<&Entry> = content.textures.iter().filter(|e| !entity_only(&e.name)).collect();
@@ -322,9 +325,10 @@ pub fn bake(content: &Content) -> Baked {
     Baked { size, color, material, file }
 }
 
-/// Az entitások atlasza: az entitások által használt textúrák.
+/// Az entitások atlasza: az entitások (a Prismeken kívül) által használt textúrák.
 pub fn bake_entities(content: &Content) -> Baked {
-    let used: Vec<String> = content.entities.iter().flat_map(|e| e.model.textures()).collect();
+    let used: Vec<String> =
+        content.entities.iter().filter(|e| e.model.kind != f::engine::ModelKind::Prism).flat_map(|e| e.model.textures()).collect();
     let entries: Vec<&Entry> = content.textures.iter().filter(|e| used.contains(&e.name)).collect();
     let (size, color, material, tiles) = bake_atlas(&entries);
     let file = BlockFile { atlas: ENTITY_ATLAS.into(), material: Some(ENTITY_MATERIAL.into()), tiles, blocks: Vec::new() };
@@ -455,7 +459,7 @@ mod tests {
                 Entry { name: "ko".into(), tex: Texture::with_background([16, 16], [1, 1, 1, 255]) },
             ],
             blocks: Vec::new(),
-            entities: vec![Entity { name: "malac".into(), model: EntityModel { parts: vec![part], animations: Vec::new() } }],
+            entities: vec![Entity { name: "malac".into(), model: EntityModel { parts: vec![part], ..Default::default() } }],
         };
         let entities = bake_entities(&content);
         assert_eq!(entities.file.tiles.len(), 1);

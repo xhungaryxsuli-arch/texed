@@ -35,9 +35,11 @@
 //! rajzolnak bele, a `revision` jelzi, ha változtak.
 
 mod mesh;
+mod prism;
 mod textures;
 
-pub use mesh::{CORNERS, Face, build_faces};
+pub use mesh::{CORNERS, Face, PrismFace, build_faces, build_prism_faces};
+pub use prism::{PrismDef, PrismFaceDef, PrismId, face_map, facing_rotation, placed_size};
 pub use textures::{BlockTextures, GpuTile};
 
 use super::assets::Assets;
@@ -104,10 +106,32 @@ pub struct ChunkMeshUnloaded {
     pub handle: ChunkHandle,
 }
 
+/// A látótér négy oldalsíkja egy `view_proj`-ból (a közel/távol síkot nem vizsgáljuk: az árnyék
+/// vetői a közeli síkon kívül is lehetnek).
+pub(crate) struct Frustum([Vec4; 4]);
+
+impl Frustum {
+    pub(crate) fn new(m: Mat4) -> Self {
+        let (r0, r1, r3) = (m.row(0), m.row(1), m.row(3));
+        Self([r3 + r0, r3 - r0, r3 + r1, r3 - r1])
+    }
+
+    pub(crate) fn sees(&self, min: Vec3, max: Vec3) -> bool {
+        self.0.iter().all(|p| {
+            let n = p.truncate();
+            let far = Vec3::new(if n.x >= 0.0 { max.x } else { min.x }, if n.y >= 0.0 { max.y } else { min.y }, if n.z >= 0.0 { max.z } else { min.z });
+            n.dot(far) + p.w >= 0.0
+        })
+    }
+}
+
 struct Mesh {
     /// `None`: nincs látható oldal (pl. csupa levegő).
     faces: Option<Buffer>,
     count: u32,
+    /// A lerakott Prismek oldalai.
+    prisms: Option<Buffer>,
+    prism_count: u32,
     origin: IVec3,
 }
 
@@ -115,6 +139,9 @@ struct Mesh {
 pub struct ChunkRenderer {
     shader: Shader,
     shadow_shader: Shader,
+    prism_shader: Shader,
+    prism_shadow_shader: Shader,
+    prism_defs: Vec<PrismDef>,
     /// 1x1-es „nincs árnyék” térkép, hogy a shader kötése mindig érvényes legyen.
     no_shadow: Texture,
     /// Minden mesh-változással nő (az árnyéktérkép ebből tudja, hogy újra kell rajzolni).
@@ -161,6 +188,18 @@ impl ChunkRenderer {
             assets.path("engine/shaders/chunk_shadow.wgsl").expect("engine shader útvonal"),
         ));
 
+        let load = |name: &str| ShaderSource::file(assets.path(format!("engine/shaders/{name}")).expect("engine shader útvonal"));
+        let prism_shader = gfx.shader(load("chunk_prism.wgsl"));
+        prism_shader.texture("atlas", &textures.atlas);
+        prism_shader.texture("material", &textures.material);
+        prism_shader.buffer("tiles", &textures.tiles);
+        prism_shader.uniform("pom_distance", desc.pom_distance);
+        prism_shader.uniform("normal_distance", desc.normal_distance);
+        for name in SHADOW_MAPS {
+            prism_shader.texture(name, &no_shadow);
+        }
+        let prism_shadow_shader = gfx.shader(load("chunk_prism_shadow.wgsl"));
+
         let block_tiles = (0..table.block_count())
             .map(|i| table.block(BlockId(i as u16)).unwrap_or([TileId(0); 6]))
             .collect();
@@ -168,6 +207,9 @@ impl ChunkRenderer {
         Self {
             shader,
             shadow_shader,
+            prism_shader,
+            prism_shadow_shader,
+            prism_defs: Vec::new(),
             no_shadow,
             revision: 0,
             textures: textures.clone(),
@@ -177,6 +219,18 @@ impl ChunkRenderer {
             dirty: HashSet::new(),
             events: Vec::new(),
         }
+    }
+
+    /// A Prism-modellek (`ModelKind::Prism`) regisztrálása az entitás-könyvtárból: a textúráik a
+    /// blokkok atlaszának csempéi. Az azonosítóik a `prism(név)`-vel kérhetők.
+    pub fn register_prisms(&mut self, table: &BlockTable, library: &super::entity::EntityLibrary) {
+        self.prism_defs = prism::load_defs(table, library);
+        self.revision += 1;
+    }
+
+    /// Egy regisztrált Prism azonosítója név szerint (a fájlnév kiterjesztés nélkül).
+    pub fn prism(&self, name: &str) -> Option<PrismId> {
+        self.prism_defs.iter().position(|d| d.name == name).map(|i| PrismId(i as u16))
     }
 
     /// A chunk a `PostUpdate`-ben újraépül (pl. szerkesztés után).
@@ -226,38 +280,55 @@ impl ChunkRenderer {
 
     /// Hány chunknak van mesh-e, és összesen hány face-e.
     pub fn stats(&self) -> (usize, u64) {
-        (self.meshes.len(), self.meshes.values().map(|m| m.count as u64).sum())
+        (self.meshes.len(), self.meshes.values().map(|m| (m.count + m.prism_count) as u64).sum())
     }
 
     /// Az összes chunk kirajzolása chunkonként egy draw hívással. A mélységi tesztet és a
     /// cullingot a hívó állítja (`gfx.state`).
     pub fn draw(&self, gfx: &Graphics, view: &ChunkView) {
+        for shader in [&self.shader, &self.prism_shader] {
+            self.bind_view(shader, view);
+        }
+        let frustum = Frustum::new(view.view_proj);
+        for mesh in self.meshes.values() {
+            let origin = mesh.origin.as_vec3();
+            if !frustum.sees(origin, origin + Vec3::splat(CHUNK_SIZE as f32)) {
+                continue;
+            }
+            if let Some(faces) = &mesh.faces {
+                self.shader.uniform("chunk_origin", mesh.origin.as_vec3());
+                gfx.draw_arrays_instanced(&self.shader, &[faces], 6, mesh.count);
+            }
+            if let Some(faces) = &mesh.prisms {
+                self.prism_shader.uniform("chunk_origin", mesh.origin.as_vec3());
+                gfx.draw_arrays_instanced(&self.prism_shader, &[faces], 6, mesh.prism_count);
+            }
+        }
+    }
+
+    /// A kamera, a fények és az árnyék a shaderbe.
+    fn bind_view(&self, shader: &Shader, view: &ChunkView) {
         let light = view.lighting;
-        self.shader.uniform("view_proj", view.view_proj);
-        self.shader.uniform("camera", view.camera);
-        self.shader.uniform("sun_dir", light.sun_dir.normalize_or_zero());
-        self.shader.uniform("sun_color", light.sun_color);
-        self.shader.uniform("ambient", light.ambient);
+        shader.uniform("view_proj", view.view_proj);
+        shader.uniform("camera", view.camera);
+        shader.uniform("sun_dir", light.sun_dir.normalize_or_zero());
+        shader.uniform("sun_color", light.sun_color);
+        shader.uniform("ambient", light.ambient);
         match view.shadow {
             Some(map) => {
                 for (i, c) in map.cascades.iter().enumerate() {
-                    self.shader.texture(SHADOW_MAPS[i], &c.texture);
+                    shader.texture(SHADOW_MAPS[i], &c.texture);
                 }
-                self.shader.uniform("shadow_view_proj", map.cascades.each_ref().map(|c| c.view_proj));
-                self.shader.uniform("shadow_params", map.cascades.each_ref().map(|c| Vec4::new(c.bias, c.normal_offset, 0.0, 0.0)));
-                self.shader.uniform("shadows", 1u32);
+                shader.uniform("shadow_view_proj", map.cascades.each_ref().map(|c| c.view_proj));
+                shader.uniform("shadow_params", map.cascades.each_ref().map(|c| Vec4::new(c.bias, c.normal_offset, 0.0, 0.0)));
+                shader.uniform("shadows", 1u32);
             }
             None => {
                 for name in SHADOW_MAPS {
-                    self.shader.texture(name, &self.no_shadow);
+                    shader.texture(name, &self.no_shadow);
                 }
-                self.shader.uniform("shadows", 0u32);
+                shader.uniform("shadows", 0u32);
             }
-        }
-        for mesh in self.meshes.values() {
-            let Some(faces) = &mesh.faces else { continue };
-            self.shader.uniform("chunk_origin", mesh.origin.as_vec3());
-            gfx.draw_arrays_instanced(&self.shader, &[faces], 6, mesh.count);
         }
     }
 
@@ -266,14 +337,20 @@ impl ChunkRenderer {
     pub fn draw_shadow(&self, gfx: &Graphics, pass: &ShadowPass) {
         let half = CHUNK_SIZE as f32 * 0.5;
         self.shadow_shader.uniform("view_proj", pass.view_proj);
+        self.prism_shadow_shader.uniform("view_proj", pass.view_proj);
         for mesh in self.meshes.values() {
-            let Some(faces) = &mesh.faces else { continue };
             let origin = mesh.origin.as_vec3();
             if !pass.sees(origin + half, half * 3f32.sqrt()) {
                 continue;
             }
-            self.shadow_shader.uniform("chunk_origin", origin);
-            gfx.draw_arrays_instanced(&self.shadow_shader, &[faces], 6, mesh.count);
+            if let Some(faces) = &mesh.faces {
+                self.shadow_shader.uniform("chunk_origin", origin);
+                gfx.draw_arrays_instanced(&self.shadow_shader, &[faces], 6, mesh.count);
+            }
+            if let Some(faces) = &mesh.prisms {
+                self.prism_shadow_shader.uniform("chunk_origin", origin);
+                gfx.draw_arrays_instanced(&self.prism_shadow_shader, &[faces], 6, mesh.prism_count);
+            }
         }
     }
 
@@ -285,24 +362,29 @@ impl ChunkRenderer {
         let dirty: Vec<(ChunkHandle, &Chunk)> =
             self.dirty.drain().filter_map(|h| chunks.get(h).map(|c| (h, c))).collect();
 
-        let mut built: Vec<Vec<Face>> = vec![Vec::new(); dirty.len()];
+        let mut built: Vec<(Vec<Face>, Vec<PrismFace>)> = vec![Default::default(); dirty.len()];
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
         let per_thread = dirty.len().div_ceil(threads).max(1);
         let block_tiles = &self.block_tiles;
+        let prism_defs = &self.prism_defs;
         let ao = self.ambient_occlusion;
         std::thread::scope(|scope| {
             for (jobs, out) in dirty.chunks(per_thread).zip(built.chunks_mut(per_thread)) {
                 scope.spawn(move || {
                     for ((_, chunk), faces) in jobs.iter().zip(out) {
-                        *faces = build_faces(chunks, chunk, block_tiles, ao);
+                        *faces = (build_faces(chunks, chunk, block_tiles, ao), build_prism_faces(chunks, chunk, prism_defs));
                     }
                 });
             }
         });
 
-        for ((handle, chunk), faces) in dirty.into_iter().zip(built) {
+        for ((handle, chunk), (faces, prisms)) in dirty.into_iter().zip(built) {
             let buffer = (!faces.is_empty()).then(|| gfx.buffer(&faces, BufferDesc::instance::<Face>()));
-            self.meshes.insert(handle, Mesh { faces: buffer, count: faces.len() as u32, origin: chunk.origin() });
+            let prism_buffer = (!prisms.is_empty()).then(|| gfx.buffer(&prisms, BufferDesc::instance::<PrismFace>()));
+            self.meshes.insert(
+                handle,
+                Mesh { faces: buffer, count: faces.len() as u32, prisms: prism_buffer, prism_count: prisms.len() as u32, origin: chunk.origin() },
+            );
             self.events.push((handle, true));
         }
         self.revision += 1;

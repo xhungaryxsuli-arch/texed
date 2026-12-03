@@ -39,6 +39,7 @@ mod animator;
 mod geometry;
 mod library;
 mod model;
+mod placed;
 mod pose;
 mod renderer;
 
@@ -46,11 +47,12 @@ pub use animation::{Channel, Clip, Ease, Key, Track, sample_keys};
 pub use animator::{Animator, BoundClip, BoundTrack, Layer, Play, sample_clip};
 pub use geometry::{FaceGeom, FaceUv, face_quad, face_uv, faces};
 pub use library::{EntityLibrary, DIR as ENTITY_DIR, EXTENSION as ENTITY_EXTENSION, TILES as ENTITY_TILES};
-pub use model::{Cube, EntityModel, FaceTex, Part, UNITS_PER_BLOCK};
+pub use model::{Cube, EntityModel, FaceTex, ModelKind, Part, UNITS_PER_BLOCK};
+pub use placed::ChunkModels;
 pub use pose::{PartPose, Pose, Skeleton, euler};
-pub use renderer::{EntityMut, EntityRenderHandle, EntityRenderer, EntityRendererDesc, EntityView, GpuEntityFace, ModelId};
+pub use renderer::{EntityMut, EntityRenderHandle, EntityRenderer, EntityRendererDesc, EntityView, GpuEntityFace, ModelId, StaticGroupId};
 
-use bevy_app::{App, Plugin, PreUpdate};
+use bevy_app::{App, Plugin, PostUpdate, PreUpdate};
 
 /// Az animációk léptetése frame-enként (a `DeltaTime`-mal, `FrameLimiterPlugin`). Az
 /// `EntityRenderer` resource-ot a játék teszi be, amikor betöltötte az entitásokat.
@@ -58,6 +60,10 @@ pub struct EntityPlugin;
 
 impl Plugin for EntityPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PreUpdate, renderer::animate_entities);
+        app.add_message::<crate::engine::chunks::ChunkLoaded>()
+            .add_message::<crate::engine::chunks::ChunkUnloaded>()
+            .init_resource::<ChunkModels>()
+            .add_systems(PreUpdate, renderer::animate_entities)
+            .add_systems(PostUpdate, placed::sync_chunk_models);
     }
 }

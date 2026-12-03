@@ -126,6 +126,7 @@ fn layers(app: &mut App, ui: &mut egui::Ui) {
         }
     });
     let mut clicked = None;
+    let mut action: Option<(usize, u8)> = None;
     let selected = app.selected;
     if let Some(shapes) = app.shapes_mut() {
         egui::ScrollArea::vertical().id_salt("layers").max_height(220.0).show(ui, |ui| {
@@ -141,9 +142,18 @@ fn layers(app: &mut App, ui: &mut egui::Ui) {
                     if let Some(d) = shape.depth {
                         label += &format!("  ↓{d}");
                     }
-                    if ui.selectable_label(selected == Some(i), label).clicked() {
+                    let r = ui.selectable_label(selected == Some(i), label);
+                    if r.clicked() {
                         clicked = Some(i);
                     }
+                    r.context_menu(|ui| {
+                        for (n, text) in ["Feljebb", "Lejjebb", "🗐 Másolat", "🗑 Törlés"].into_iter().enumerate() {
+                            if ui.button(text).clicked() {
+                                action = Some((i, n as u8));
+                                ui.close();
+                            }
+                        }
+                    });
                 });
             }
         });
@@ -151,6 +161,30 @@ fn layers(app: &mut App, ui: &mut egui::Ui) {
     if clicked.is_some() {
         app.selected = clicked;
         app.tools.reset();
+    }
+    if let Some((i, n)) = action {
+        if let Some(shapes) = app.shapes_mut() {
+            match n {
+                0 if i + 1 < shapes.len() => {
+                    shapes.swap(i, i + 1);
+                    app.selected = Some(i + 1);
+                }
+                1 if i > 0 => {
+                    shapes.swap(i, i - 1);
+                    app.selected = Some(i - 1);
+                }
+                2 => {
+                    let copy = Shape { name: format!("{} másolat", shapes[i].name), ..shapes[i].clone() };
+                    shapes.insert(i + 1, copy);
+                    app.selected = Some(i + 1);
+                }
+                3 => {
+                    shapes.remove(i);
+                    app.selected = None;
+                }
+                _ => {}
+            }
+        }
     }
 }
 

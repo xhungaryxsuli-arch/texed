@@ -23,10 +23,12 @@
 //! addig kért chunkot egyszerre generálja, minden CPU-magon, és megvárja őket (a frame addig áll).
 //! A generátor ezért `Send + Sync`: csak a kapott chunkot írhatja, minden mást csak olvashat.
 
-use super::blocks::BlockId;
+use super::blocks::{BlockId, Side};
+use super::chunk_renderer::PrismId;
+use super::entity::ModelId;
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
-use bevy_math::{IVec3, UVec3};
+use bevy_math::{IVec3, UVec3, Vec3};
 use std::collections::HashMap;
 
 /// A chunk élhossza blokkban. A chunk kocka: `CHUNK_SIZE³` blokk.
@@ -40,10 +42,32 @@ pub fn world_to_chunk(world: IVec3) -> (IVec3, UVec3) {
     (world.div_euclid(IVec3::splat(size)), world.rem_euclid(IVec3::splat(size)).as_uvec3())
 }
 
-/// Egy chunk blokkjai. A pozíció chunk-koordináta: a világban `pos * CHUNK_SIZE`-nál kezdődik.
+/// Egy lerakott Prism (egyetlen doboz: rönk, lap, oszlop; `ModelKind::Prism`). Az elhelyezést a
+/// játék dönti el: tetszőleges float pozíció, nem kötődik a blokk-rácshoz. A chunk mesh-be sül.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PrismPlacement {
+    pub prism: PrismId,
+    /// A lerakott doboz (az elforgatás utáni) legkisebb sarka, chunk-koordinátában, blokk-egységben.
+    pub pos: Vec3,
+    /// Melyik irányba néz a doboz teteje (`Side::Top`: a modell változatlan).
+    pub facing: Side,
+}
+
+/// Egy lerakott BlockEntity (`ModelKind::Block`): mozdulatlan, több részes modell egy cellában.
+/// A modell origója a cella alján, vízszintesen középen van; az irányát a modell / a játék oldja meg.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlockEntityPlacement {
+    pub model: ModelId,
+    pub cell: UVec3,
+}
+
+/// Egy chunk blokkjai, Prismjei és BlockEntityi. A pozíció chunk-koordináta: a világban
+/// `pos * CHUNK_SIZE`-nál kezdődik. A chunk kitöltésekor minden vele együtt törlődik.
 pub struct Chunk {
     pos: IVec3,
     blocks: Box<[BlockId]>,
+    prisms: Vec<PrismPlacement>,
+    block_entities: Vec<BlockEntityPlacement>,
 }
 
 impl Chunk {
@@ -87,6 +111,25 @@ impl Chunk {
 
     pub fn blocks_mut(&mut self) -> &mut [BlockId] {
         &mut self.blocks
+    }
+
+    /// Prism lerakása (a generátorból is hívható). Lásd `PrismPlacement`.
+    pub fn add_prism(&mut self, prism: PrismId, pos: Vec3, facing: Side) {
+        self.prisms.push(PrismPlacement { prism, pos, facing });
+    }
+
+    /// BlockEntity lerakása a `cell` cellába.
+    pub fn add_block_entity(&mut self, model: ModelId, cell: UVec3) {
+        debug_assert!(cell.max_element() < CHUNK_SIZE, "a chunkon kívüli cella: {cell}");
+        self.block_entities.push(BlockEntityPlacement { model, cell });
+    }
+
+    pub fn prisms(&self) -> &[PrismPlacement] {
+        &self.prisms
+    }
+
+    pub fn block_entities(&self) -> &[BlockEntityPlacement] {
+        &self.block_entities
     }
 }
 
@@ -275,7 +318,7 @@ impl Chunks {
             };
             slot.state = SlotState::Generating { pos };
             let blocks = self.free_blocks.pop().unwrap_or_else(|| vec![BlockId::AIR; CHUNK_VOLUME].into());
-            jobs.push(Job { slot: i as u32, chunk: Chunk { pos, blocks }, generator });
+            jobs.push(Job { slot: i as u32, chunk: Chunk { pos, blocks, prisms: Vec::new(), block_entities: Vec::new() }, generator });
         }
         self.pending = 0;
 

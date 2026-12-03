@@ -1,0 +1,96 @@
+(
+    size: 32,
+    depth: 2.0,
+    shapes: [
+        (
+            name: "kéreg",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 0.0)), (pos: (x: 32.0, y: 0.0)), (pos: (x: 32.0, y: 32.0)), (pos: (x: 0.0, y: 32.0))],
+            ],
+            color: Some((92, 64, 38, 255)),
+            depth: Some(0),
+            normal: Auto,
+        ),
+        (
+            name: "csík 0",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 0.0)), (pos: (x: 3.0, y: 0.0)), (pos: (x: 3.0, y: 32.0)), (pos: (x: 0.0, y: 32.0))],
+            ],
+            color: Some((79, 54, 31, 255)),
+            depth: Some(2),
+            normal: Auto,
+        ),
+        (
+            name: "csík 5",
+            visible: true,
+            contours: [
+                [(pos: (x: 5.0, y: 0.0)), (pos: (x: 7.0, y: 0.0)), (pos: (x: 7.0, y: 32.0)), (pos: (x: 5.0, y: 32.0))],
+            ],
+            color: Some((74, 51, 29, 255)),
+            depth: Some(3),
+            normal: Auto,
+        ),
+        (
+            name: "csík 7",
+            visible: true,
+            contours: [
+                [(pos: (x: 7.0, y: 0.0)), (pos: (x: 10.0, y: 0.0)), (pos: (x: 10.0, y: 32.0)), (pos: (x: 7.0, y: 32.0))],
+            ],
+            color: Some((107, 74, 45, 255)),
+            depth: Some(1),
+            normal: Auto,
+        ),
+        (
+            name: "csík 12",
+            visible: true,
+            contours: [
+                [(pos: (x: 12.0, y: 0.0)), (pos: (x: 14.0, y: 0.0)), (pos: (x: 14.0, y: 32.0)), (pos: (x: 12.0, y: 32.0))],
+            ],
+            color: Some((72, 50, 28, 255)),
+            depth: Some(1),
+            normal: Auto,
+        ),
+        (
+            name: "csík 15",
+            visible: true,
+            contours: [
+                [(pos: (x: 15.0, y: 0.0)), (pos: (x: 18.0, y: 0.0)), (pos: (x: 18.0, y: 32.0)), (pos: (x: 15.0, y: 32.0))],
+            ],
+            color: Some((74, 51, 29, 255)),
+            depth: Some(1),
+            normal: Auto,
+        ),
+        (
+            name: "csík 18",
+            visible: true,
+            contours: [
+                [(pos: (x: 18.0, y: 0.0)), (pos: (x: 22.0, y: 0.0)), (pos: (x: 22.0, y: 32.0)), (pos: (x: 18.0, y: 32.0))],
+            ],
+            color: Some((97, 67, 40, 255)),
+            depth: Some(1),
+            normal: Auto,
+        ),
+        (
+            name: "csík 24",
+            visible: true,
+            contours: [
+                [(pos: (x: 24.0, y: 0.0)), (pos: (x: 26.0, y: 0.0)), (pos: (x: 26.0, y: 32.0)), (pos: (x: 24.0, y: 32.0))],
+            ],
+            color: Some((84, 58, 34, 255)),
+            depth: Some(3),
+            normal: Auto,
+        ),
+        (
+            name: "csík 28",
+            visible: true,
+            contours: [
+                [(pos: (x: 28.0, y: 0.0)), (pos: (x: 32.0, y: 0.0)), (pos: (x: 32.0, y: 32.0)), (pos: (x: 28.0, y: 32.0))],
+            ],
+            color: Some((73, 50, 28, 255)),
+            depth: Some(3),
+            normal: Auto,
+        ),
+    ],
+)

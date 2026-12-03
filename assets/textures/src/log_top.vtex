@@ -1,0 +1,86 @@
+(
+    size: 32,
+    depth: 2.0,
+    shapes: [
+        (
+            name: "kéreg",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 0.0)), (pos: (x: 32.0, y: 0.0)), (pos: (x: 32.0, y: 32.0)), (pos: (x: 0.0, y: 32.0))],
+            ],
+            color: Some((92, 64, 38, 255)),
+            depth: Some(0),
+            normal: Auto,
+        ),
+        (
+            name: "szív",
+            visible: true,
+            contours: [
+                [(pos: (x: 2.0, y: 2.0)), (pos: (x: 30.0, y: 2.0)), (pos: (x: 30.0, y: 30.0)), (pos: (x: 2.0, y: 30.0))],
+            ],
+            color: Some((176, 140, 92, 255)),
+            depth: Some(1),
+            normal: Auto,
+        ),
+        (
+            name: "gyűrű 0",
+            visible: true,
+            contours: [
+                [(pos: (x: 16.0, y: 3.0), cin: (x: -7.1797023, y: 0.0), cout: (x: 7.1797023, y: 0.0)), (pos: (x: 29.0, y: 16.0), cin: (x: 0.0, y: -7.1797023), cout: (x: 0.0, y: 7.1797023)), (pos: (x: 16.0, y: 29.0), cin: (x: 7.1797023, y: 0.0), cout: (x: -7.1797023, y: 0.0)), (pos: (x: 3.0, y: 16.0), cin: (x: 0.0, y: 7.1797023), cout: (x: 0.0, y: -7.1797023))],
+            ],
+            color: Some((150, 112, 68, 255)),
+            depth: Some(2),
+            normal: Flat,
+        ),
+        (
+            name: "gyűrű 1",
+            visible: true,
+            contours: [
+                [(pos: (x: 16.0, y: 5.5), cin: (x: -5.7989902, y: 0.0), cout: (x: 5.7989902, y: 0.0)), (pos: (x: 26.5, y: 16.0), cin: (x: 0.0, y: -5.7989902), cout: (x: 0.0, y: 5.7989902)), (pos: (x: 16.0, y: 26.5), cin: (x: 5.7989902, y: 0.0), cout: (x: -5.7989902, y: 0.0)), (pos: (x: 5.5, y: 16.0), cin: (x: 0.0, y: 5.7989902), cout: (x: 0.0, y: -5.7989902))],
+            ],
+            color: Some((176, 140, 92, 255)),
+            depth: Some(2),
+            normal: Flat,
+        ),
+        (
+            name: "gyűrű 2",
+            visible: true,
+            contours: [
+                [(pos: (x: 16.0, y: 8.0), cin: (x: -4.418278, y: 0.0), cout: (x: 4.418278, y: 0.0)), (pos: (x: 24.0, y: 16.0), cin: (x: 0.0, y: -4.418278), cout: (x: 0.0, y: 4.418278)), (pos: (x: 16.0, y: 24.0), cin: (x: 4.418278, y: 0.0), cout: (x: -4.418278, y: 0.0)), (pos: (x: 8.0, y: 16.0), cin: (x: 0.0, y: 4.418278), cout: (x: 0.0, y: -4.418278))],
+            ],
+            color: Some((150, 112, 68, 255)),
+            depth: Some(3),
+            normal: Flat,
+        ),
+        (
+            name: "gyűrű 3",
+            visible: true,
+            contours: [
+                [(pos: (x: 16.0, y: 10.5), cin: (x: -3.0375664, y: 0.0), cout: (x: 3.0375664, y: 0.0)), (pos: (x: 21.5, y: 16.0), cin: (x: 0.0, y: -3.0375664), cout: (x: 0.0, y: 3.0375664)), (pos: (x: 16.0, y: 21.5), cin: (x: 3.0375664, y: 0.0), cout: (x: -3.0375664, y: 0.0)), (pos: (x: 10.5, y: 16.0), cin: (x: 0.0, y: 3.0375664), cout: (x: 0.0, y: -3.0375664))],
+            ],
+            color: Some((176, 140, 92, 255)),
+            depth: Some(3),
+            normal: Flat,
+        ),
+        (
+            name: "gyűrű 4",
+            visible: true,
+            contours: [
+                [(pos: (x: 16.0, y: 13.0), cin: (x: -1.6568544, y: 0.0), cout: (x: 1.6568544, y: 0.0)), (pos: (x: 19.0, y: 16.0), cin: (x: 0.0, y: -1.6568544), cout: (x: 0.0, y: 1.6568544)), (pos: (x: 16.0, y: 19.0), cin: (x: 1.6568544, y: 0.0), cout: (x: -1.6568544, y: 0.0)), (pos: (x: 13.0, y: 16.0), cin: (x: 0.0, y: 1.6568544), cout: (x: 0.0, y: -1.6568544))],
+            ],
+            color: Some((140, 100, 60, 255)),
+            depth: Some(4),
+            normal: Flat,
+        ),
+        (
+            name: "gyűrű 5",
+            visible: true,
+            contours: [
+                [(pos: (x: 16.0, y: 14.8), cin: (x: -0.6627418, y: 0.0), cout: (x: 0.6627418, y: 0.0)), (pos: (x: 17.2, y: 16.0), cin: (x: 0.0, y: -0.6627418), cout: (x: 0.0, y: 0.6627418)), (pos: (x: 16.0, y: 17.2), cin: (x: 0.6627418, y: 0.0), cout: (x: -0.6627418, y: 0.0)), (pos: (x: 14.8, y: 16.0), cin: (x: 0.0, y: 0.6627418), cout: (x: 0.0, y: -0.6627418))],
+            ],
+            color: Some((120, 84, 48, 255)),
+            depth: Some(4),
+            normal: Flat,
+        ),
+    ],
+)

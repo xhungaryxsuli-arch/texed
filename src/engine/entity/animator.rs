@@ -288,6 +288,7 @@ mod tests {
         let model = EntityModel {
             parts: vec![Part::new("lab", None, [0.0; 3]), Part::new("kar", None, [0.0; 3])],
             animations: vec![walk, wave],
+            ..Default::default()
         };
         let clips = BoundClip::bind_all(&model);
         (model, clips)

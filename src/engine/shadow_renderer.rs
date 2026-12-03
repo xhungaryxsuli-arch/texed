@@ -16,8 +16,8 @@
 //! }
 //! ```
 //!
-//! **Csak ha kell:** egy kaszkád csak akkor rajzolódik újra, ha a fény iránya legalább `min_angle`-t
-//! fordult, a kamera átlépett a kaszkád egy rácsvonalán (a terület negyede), vagy a vetők
+//! **Csak ha kell:** egy kaszkád csak akkor rajzolódik újra, ha a fény iránya annyit fordult, hogy egy
+//! 16 blokk magas vető árnyéka egy texelnyit mozdul (legalább `min_angle`; a durva kaszkád ritkábban), a kamera átlépett a kaszkád egy rácsvonalán (a terület negyede), vagy a vetők
 //! `revision`-je változott. A középpont a térkép texeleihez igazodik, így a kamera mozgásától nem
 //! remeg az árnyék.
 //!
@@ -40,7 +40,8 @@ pub struct ShadowDesc {
     pub radii: [f32; CASCADES],
     /// A terület fölött ennyire (blokk) gyűjti még a vetőket a fény irányában.
     pub reach: f32,
-    /// Ennyi fordulás (fok) alatt nem rajzol újra.
+    /// Ennyi fordulás (fok) alatt biztosan nem rajzol újra. Kaszkádonként ennél nagyobb küszöb is
+    /// érvényes: addig vár, amíg egy `CASTER_HEIGHT` magas vető árnyéka egy texelnyit nem mozdul.
     pub min_angle: f32,
     /// Az első ennyi kaszkád követi a mozgó vetőket (`ShadowRevision::dynamic`).
     pub dynamic_cascades: usize,
@@ -48,7 +49,7 @@ pub struct ShadowDesc {
 
 impl Default for ShadowDesc {
     fn default() -> Self {
-        Self { size: 2048, radii: [24.0, 96.0, 384.0], reach: 128.0, min_angle: 0.1, dynamic_cascades: 1 }
+        Self { size: 1024, radii: [24.0, 96.0, 384.0], reach: 128.0, min_angle: 0.1, dynamic_cascades: 1 }
     }
 }
 
@@ -105,6 +106,10 @@ impl ShadowPass {
     }
 }
 
+/// Egy tipikus vető magassága (blokk): ennyi magas dolog árnyékának mozgásából jön a kaszkádok
+/// újrarajzolási küszöbe (a durva kaszkádnak ritkábban kell frissülnie).
+const CASTER_HEIGHT: f32 = 16.0;
+
 struct Slot {
     target: RenderTarget,
     radius: f32,
@@ -145,6 +150,12 @@ impl ShadowRenderer {
             })
             .collect();
         Self { desc, slots, ready: false, map: None }
+    }
+
+    /// A mozgó vetőket követő kaszkádok legnagyobb sugara (blokk): a `ShadowRevision::dynamic`-ot
+    /// ezen a területen kell számolni (`EntityRenderer::dynamic_revision_near`). 0: nincs ilyen.
+    pub fn dynamic_radius(&self) -> f32 {
+        self.slots.iter().filter(|s| s.dynamic).map(|s| s.radius).fold(0.0, f32::max)
     }
 
     /// A térkép, ha van (különben árnyék nélkül kell rajzolni).
@@ -225,7 +236,9 @@ fn render_slot(
     if let Some((last_dir, last_center, last_revision)) = slot.last {
         let turned = last_dir.dot(dir).clamp(-1.0, 1.0).acos().to_degrees();
         let changed = last_revision.world != revision.world || (slot.dynamic && last_revision.dynamic != revision.dynamic);
-        if turned < desc.min_angle && last_center == snapped && !changed {
+        // Addig nem érdemes újrarajzolni, amíg egy `CASTER_HEIGHT` magas vető árnyéka kisebbet mozdul egy texelnél.
+        let threshold = desc.min_angle.max((texel / CASTER_HEIGHT).atan().to_degrees());
+        if turned < threshold && last_center == snapped && !changed {
             return false;
         }
     }

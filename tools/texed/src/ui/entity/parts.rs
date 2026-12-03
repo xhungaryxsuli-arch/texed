@@ -5,7 +5,7 @@ use super::{KEY_EPS, clip_value, descendants, set_key, tidy};
 use crate::ui::App;
 use bevy_math::Vec3;
 use egui::{DragValue, RichText};
-use f::engine::{Channel, Cube, EntityModel, Part};
+use f::engine::{Channel, Cube, EntityModel, ModelKind, Part};
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let Some(ei) = app.entity.current else {
@@ -14,6 +14,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     };
     header(app, ui, ei);
     ui.separator();
+    if app.project.content.entities[ei].model.kind == ModelKind::Prism {
+        prism(app, ui, ei);
+        return;
+    }
     tree(app, ui, ei);
     ui.separator();
     let Some(part) = app.entity.part.filter(|&p| p < app.project.content.entities[ei].model.parts.len()) else {
@@ -22,15 +26,51 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     };
     if app.entity.clip.is_some() {
         pose_editor(app, ui, ei, part);
-        return;
+    } else {
+        part_editor(app, ui, ei, part);
     }
-    part_editor(app, ui, ei, part);
     if let Some(cube) = app.entity.cube.filter(|&c| c < app.project.content.entities[ei].model.parts[part].cubes.len()) {
         ui.separator();
         cube_editor(app, ui, ei, part, cube);
         ui.separator();
         super::faces::show(app, ui, ei, part, cube);
     }
+}
+
+/// Prism: egyetlen doboz; csak a mérete és az oldalai szerkeszthetők. A doboz sarka és a rész
+/// forgáspontja mindig az origóban marad (a 3D nézet gizmója sem tolhatja el).
+fn prism(app: &mut App, ui: &mut egui::Ui, ei: usize) {
+    let model = &mut app.project.content.entities[ei].model;
+    let [part] = model.parts.as_mut_slice() else {
+        ui.colored_label(egui::Color32::from_rgb(240, 120, 90), "A Prismnek pontosan egy része kell legyen.");
+        return;
+    };
+    if part.cubes.is_empty() {
+        part.cubes.push(Cube::new([0.0; 3], [16.0; 3], ""));
+    }
+    part.cubes.truncate(1);
+    part.pivot = [0.0; 3];
+    part.rotation = [0.0; 3];
+    part.parent = None;
+    let cube = &mut part.cubes[0];
+    cube.from = [0.0; 3];
+    cube.rotation = [0.0; 3];
+    ui.heading("Méret");
+    vec3_row(ui, "Méret", &mut cube.size, 0.1, "");
+    cube.size = cube.size.map(|v| v.max(0.1));
+    ui.horizontal(|ui| {
+        ui.label("Gyors:");
+        for (label, size) in [("teli", [16.0, 16.0, 16.0]), ("lap ½", [16.0, 8.0, 16.0]), ("lap ¼", [16.0, 4.0, 16.0]), ("oszlop", [4.0, 16.0, 4.0])] {
+            if ui.small_button(label).clicked() {
+                cube.size = size;
+            }
+        }
+    });
+    ui.weak("Egység: 1/16 blokk. A tető +Y felé néz; a rönk „felfelé” állását a játék forgatja.");
+    app.entity.part = Some(0);
+    app.entity.cube = Some(0);
+    ui.separator();
+    super::faces::show(app, ui, ei, 0, 0);
 }
 
 fn header(app: &mut App, ui: &mut egui::Ui, ei: usize) {
@@ -47,6 +87,26 @@ fn header(app: &mut App, ui: &mut egui::Ui, ei: usize) {
         }
     });
     let Some(ei) = app.entity.current else { return };
+    let kind = app.project.content.entities[ei].model.kind;
+    ui.horizontal(|ui| {
+        ui.label("Fajta");
+        let animations = !app.project.content.entities[ei].model.animations.is_empty();
+        ui.add_enabled_ui(kind != ModelKind::Prism, |ui| {
+            egui::ComboBox::from_id_salt("model_kind").selected_text(kind.name()).show_ui(ui, |ui| {
+                for k in [ModelKind::Entity, ModelKind::Block] {
+                    let allowed = k == ModelKind::Entity || !animations;
+                    let r = ui.add_enabled(allowed, egui::Button::selectable(kind == k, k.name()));
+                    if r.on_disabled_hover_text("Előbb töröld az animációkat").clicked() {
+                        app.project.content.entities[ei].model.kind = k;
+                        app.entity.clip = None;
+                    }
+                }
+            });
+        });
+        if kind == ModelKind::Prism {
+            ui.weak("(a Prism fajtája nem váltható)");
+        }
+    });
     let entity = &app.project.content.entities[ei];
     let faces: usize = entity.model.parts.iter().flat_map(|p| &p.cubes).map(|c| c.faces.iter().flatten().count()).sum();
     ui.weak(format!("{} rész · {} oldal · {} animáció · fájl: entities/{}.ent", entity.model.parts.len(), faces, entity.model.animations.len(), entity.name));
@@ -57,13 +117,12 @@ fn header(app: &mut App, ui: &mut egui::Ui, ei: usize) {
 
 /// A részek fája: gyökerek, alattuk a gyerekek és a kockák; fölötte a műveletek.
 fn tree(app: &mut App, ui: &mut egui::Ui, ei: usize) {
-    let animating = app.entity.clip.is_some();
     ui.horizontal_wrapped(|ui| {
         ui.heading("Részek");
         if ui.small_button("+ Rész").on_hover_text("Új rész (csont) a kijelölt alá").clicked() {
             add_part(app, ei);
         }
-        ui.add_enabled_ui(!animating, |ui| {
+        {
             if ui.small_button("+ Kocka").clicked() {
                 add_cube(app, ei, false);
             }
@@ -76,10 +135,11 @@ fn tree(app: &mut App, ui: &mut egui::Ui, ei: usize) {
             if ui.small_button("🗑").on_hover_text("Törlés (kocka vagy rész; a gyerekek a szülőre kerülnek)").clicked() {
                 delete(app, ei);
             }
-        });
+        }
     });
     let model = &app.project.content.entities[ei].model;
     let mut clicked: Option<(usize, Option<usize>)> = None;
+    let mut menu: Option<(usize, Option<usize>, Act)> = None;
     let roots: Vec<usize> = (0..model.parts.len())
         .filter(|&i| model.parts[i].parent.as_ref().is_none_or(|p| model.part_index(p).is_none()))
         .collect();
@@ -96,11 +156,17 @@ fn tree(app: &mut App, ui: &mut egui::Ui, ei: usize) {
                 let selected = app.entity.part == Some(p) && app.entity.cube.is_none();
                 let keyed = app.entity.clip.and_then(|c| model.animations.get(c)).is_some_and(|c| c.tracks.iter().any(|t| t.part == part.name));
                 let text = format!("{} {}", if keyed { "🔑" } else { "•" }, part.name);
-                if ui.selectable_label(selected, text).clicked() {
+                let r = ui.selectable_label(selected, text);
+                if r.clicked() {
                     clicked = Some((p, None));
                 }
+                r.context_menu(|ui| {
+                    if let Some(a) = context_items(ui, false) {
+                        menu = Some((p, None, a));
+                    }
+                });
             });
-            if !animating {
+            {
                 for (ci, cube) in part.cubes.iter().enumerate() {
                     ui.horizontal(|ui| {
                         ui.add_space(depth as f32 * 14.0 + 18.0);
@@ -108,9 +174,15 @@ fn tree(app: &mut App, ui: &mut egui::Ui, ei: usize) {
                         let name = if cube.name.is_empty() { format!("{kind} #{ci}") } else { format!("{kind} {}", cube.name) };
                         let size = cube.size.map(|v| format!("{v}")).join("×");
                         let selected = app.entity.part == Some(p) && app.entity.cube == Some(ci);
-                        if ui.selectable_label(selected, format!("{name}  {size}")).clicked() {
+                        let r = ui.selectable_label(selected, format!("{name}  {size}"));
+                        if r.clicked() {
                             clicked = Some((p, Some(ci)));
                         }
+                        r.context_menu(|ui| {
+                            if let Some(a) = context_items(ui, true) {
+                                menu = Some((p, Some(ci), a));
+                            }
+                        });
                     });
                 }
             }
@@ -126,6 +198,55 @@ fn tree(app: &mut App, ui: &mut egui::Ui, ei: usize) {
         app.entity.cube = cube;
         app.entity.face = None;
     }
+    if let Some((p, cube, act)) = menu {
+        app.entity.part = Some(p);
+        app.entity.cube = cube;
+        app.entity.face = None;
+        match act {
+            Act::AddPart => add_part(app, ei),
+            Act::AddCube => add_cube(app, ei, false),
+            Act::AddPlane => add_cube(app, ei, true),
+            Act::Duplicate => duplicate(app, ei),
+            Act::Delete => delete(app, ei),
+        }
+        ui.ctx().request_repaint();
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Act {
+    AddPart,
+    AddCube,
+    AddPlane,
+    Duplicate,
+    Delete,
+}
+
+/// A fa soraihoz tartozó jobb klikk menü; a kiválasztott műveletet adja vissza.
+fn context_items(ui: &mut egui::Ui, is_cube: bool) -> Option<Act> {
+    let mut out = None;
+    if !is_cube {
+        if ui.button("+ Rész alá").clicked() {
+            out = Some(Act::AddPart);
+        }
+        if ui.button("+ Kocka").clicked() {
+            out = Some(Act::AddCube);
+        }
+        if ui.button("+ Lap").clicked() {
+            out = Some(Act::AddPlane);
+        }
+        ui.separator();
+    }
+    if ui.button("🗐 Másolat").clicked() {
+        out = Some(Act::Duplicate);
+    }
+    if ui.button("🗑 Törlés").clicked() {
+        out = Some(Act::Delete);
+    }
+    if out.is_some() {
+        ui.close();
+    }
+    out
 }
 
 fn unique_part_name(model: &EntityModel, base: &str) -> String {

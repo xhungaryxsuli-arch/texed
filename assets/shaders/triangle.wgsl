@@ -27,6 +27,10 @@ fn vs_main(in: VsIn) -> VsOut {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let base = vec3(0.5, 0.2, 0.1);
-    let shade = 1.0 - in.clip_pos.z;
-    return vec4(base * shade, 1.0);
+    var baseother = vec3(0.6, 0.68, 0.8);
+    let i = 1.0 - exp(-clamp(in.clip_pos.z, 0.0, 1.0));
+    if (in.clip_pos.z >= 0.3) {
+        baseother = vec3(0.1, 0.2, 0.3);
+    }
+    return vec4(mix(base, baseother, i), 1.0);
 }

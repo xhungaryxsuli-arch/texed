@@ -30,8 +30,8 @@ pub fn spawn(mut commands: Commands, entities: Option<ResMut<EntityRenderer>>) {
         eprintln!("[malac] nincs `malac` modell (assets/entities/malac.ent)");
         return;
     };
-    for i in 0..9u32 {
-        let center = vec2(16.0, 10.0) + vec2((i % 3) as f32 * 7.0, (i / 3) as f32 * 7.0);
+    for i in 0..1000u32 {
+        let center = vec2(16.0, 10.0) + vec2((i % 30) as f32 * 7.0, (i / 30) as f32 * 7.0);
         let seed = i.wrapping_mul(2_654_435_761).rotate_left(7) ^ 0x9e37_79b9;
         let pig = Pig {
             center,

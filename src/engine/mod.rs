@@ -21,10 +21,10 @@ pub use blocks::{BlockDef, BlockFile, BlockId, BlockKind, BlockTable, Pom, Side,
 #[allow(unused_imports)]
 pub use chunk_renderer::{
     BlockTextures, CORNERS, ChunkMeshLoaded, ChunkMeshUnloaded, ChunkRenderer, ChunkRendererDesc, ChunkView, Face, GpuTile,
-    Lighting, build_faces,
+    Lighting, PrismDef, PrismFace, PrismFaceDef, PrismId, build_faces, build_prism_faces, face_map, facing_rotation, placed_size,
 };
 #[allow(unused_imports)]
-pub use chunks::{CHUNK_SIZE, CHUNK_VOLUME, Chunk, ChunkHandle, ChunkLoaded, ChunkUnloaded, Chunks, ChunksPlugin, world_to_chunk};
+pub use chunks::{CHUNK_SIZE, CHUNK_VOLUME, BlockEntityPlacement, Chunk, ChunkHandle, ChunkLoaded, ChunkUnloaded, Chunks, ChunksPlugin, PrismPlacement, world_to_chunk};
 #[allow(unused_imports)]
 #[allow(unused_imports)]
 pub use entity::*;

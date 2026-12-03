@@ -1,0 +1,96 @@
+(
+    size: 32,
+    depth: 2.0,
+    shapes: [
+        (
+            name: "alap",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 0.0)), (pos: (x: 32.0, y: 0.0)), (pos: (x: 32.0, y: 32.0)), (pos: (x: 0.0, y: 32.0))],
+            ],
+            color: Some((150, 108, 60, 255)),
+            depth: Some(0),
+            normal: Auto,
+        ),
+        (
+            name: "deszka 0",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 0.5)), (pos: (x: 32.0, y: 0.5)), (pos: (x: 32.0, y: 7.5)), (pos: (x: 0.0, y: 7.5))],
+            ],
+            color: Some((160, 116, 66, 255)),
+            depth: Some(1),
+            normal: Auto,
+        ),
+        (
+            name: "rés 0",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 0.0)), (pos: (x: 32.0, y: 0.0)), (pos: (x: 32.0, y: 0.7)), (pos: (x: 0.0, y: 0.7))],
+            ],
+            color: Some((70, 48, 26, 255)),
+            depth: Some(3),
+            normal: Auto,
+        ),
+        (
+            name: "deszka 1",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 8.5)), (pos: (x: 32.0, y: 8.5)), (pos: (x: 32.0, y: 15.5)), (pos: (x: 0.0, y: 15.5))],
+            ],
+            color: Some((164, 116, 66, 255)),
+            depth: Some(1),
+            normal: Auto,
+        ),
+        (
+            name: "rés 1",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 8.0)), (pos: (x: 32.0, y: 8.0)), (pos: (x: 32.0, y: 8.7)), (pos: (x: 0.0, y: 8.7))],
+            ],
+            color: Some((70, 48, 26, 255)),
+            depth: Some(3),
+            normal: Auto,
+        ),
+        (
+            name: "deszka 2",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 16.5)), (pos: (x: 32.0, y: 16.5)), (pos: (x: 32.0, y: 23.5)), (pos: (x: 0.0, y: 23.5))],
+            ],
+            color: Some((168, 116, 66, 255)),
+            depth: Some(1),
+            normal: Auto,
+        ),
+        (
+            name: "rés 2",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 16.0)), (pos: (x: 32.0, y: 16.0)), (pos: (x: 32.0, y: 16.7)), (pos: (x: 0.0, y: 16.7))],
+            ],
+            color: Some((70, 48, 26, 255)),
+            depth: Some(3),
+            normal: Auto,
+        ),
+        (
+            name: "deszka 3",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 24.5)), (pos: (x: 32.0, y: 24.5)), (pos: (x: 32.0, y: 31.5)), (pos: (x: 0.0, y: 31.5))],
+            ],
+            color: Some((160, 116, 66, 255)),
+            depth: Some(1),
+            normal: Auto,
+        ),
+        (
+            name: "rés 3",
+            visible: true,
+            contours: [
+                [(pos: (x: 0.0, y: 24.0)), (pos: (x: 32.0, y: 24.0)), (pos: (x: 32.0, y: 24.7)), (pos: (x: 0.0, y: 24.7))],
+            ],
+            color: Some((70, 48, 26, 255)),
+            depth: Some(3),
+            normal: Auto,
+        ),
+    ],
+)

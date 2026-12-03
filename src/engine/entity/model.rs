@@ -16,8 +16,36 @@ use serde::{Deserialize, Serialize};
 /// Ennyi modell-egység egy blokk.
 pub const UNITS_PER_BLOCK: f32 = 16.0;
 
+/// A modell fajtája: mit rajzol belőle a játék, és mit szerkeszthet a texed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ModelKind {
+    /// Mozgó, animálható entitás (`EntityRenderer`).
+    #[default]
+    Entity,
+    /// Blokkhoz kötött, soha nem mozgó, animáció nélküli több részes modell. A játék a chunkban
+    /// egy cellához rendeli; az irányáról a modell vagy a játék gondoskodik.
+    Block,
+    /// Egyetlen doboz, amiből csak a méret és az oldalak textúrái szerkeszthetők (rönk, lap, oszlop).
+    /// Pontosan egy rész, abban egy kocka; a kocka sarka a rész forgáspontjában van.
+    Prism,
+}
+
+impl ModelKind {
+    pub const ALL: [ModelKind; 3] = [ModelKind::Entity, ModelKind::Block, ModelKind::Prism];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ModelKind::Entity => "Entitás",
+            ModelKind::Block => "BlockEntity",
+            ModelKind::Prism => "Prism",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct EntityModel {
+    #[serde(default, skip_serializing_if = "is_entity")]
+    pub kind: ModelKind,
     /// A részek; a szülő megelőzheti vagy követheti a gyereket, a sorrend a szerkesztőé.
     #[serde(default)]
     pub parts: Vec<Part>,
@@ -72,6 +100,9 @@ pub struct FaceTex {
     pub mirror: bool,
 }
 
+fn is_entity(k: &ModelKind) -> bool {
+    *k == ModelKind::Entity
+}
 fn is_zero3(v: &[f32; 3]) -> bool {
     *v == [0.0; 3]
 }
@@ -162,9 +193,28 @@ impl EntityModel {
         Ok(parents)
     }
 
-    /// Ellenőrzés betöltés után: hierarchia, animációk részei.
+    /// A Prism egyetlen doboza (`None`, ha a modell nem Prism vagy hibás).
+    pub fn prism_cube(&self) -> Option<&Cube> {
+        match (self.kind, self.parts.as_slice()) {
+            (ModelKind::Prism, [part]) => part.cubes.first(),
+            _ => None,
+        }
+    }
+
+    /// A Prism mérete modell-egységben.
+    pub fn prism_size(&self) -> Option<[f32; 3]> {
+        self.prism_cube().map(|c| c.size)
+    }
+
+    /// Ellenőrzés betöltés után: hierarchia, animációk részei, a fajta szabályai.
     pub fn validate(&self) -> Result<(), String> {
         self.parents()?;
+        if self.kind != ModelKind::Entity && !self.animations.is_empty() {
+            return Err(format!("{}: nem lehet animációja", self.kind.name()));
+        }
+        if self.kind == ModelKind::Prism && !(self.parts.len() == 1 && self.parts[0].cubes.len() == 1) {
+            return Err("Prism: pontosan egy rész és egy kocka kell".into());
+        }
         for clip in &self.animations {
             for track in &clip.tracks {
                 if self.part_index(&track.part).is_none() {
@@ -238,7 +288,7 @@ mod tests {
         body.cubes.push(Cube::new([-5.0, -4.0, -8.0], [10.0, 8.0, 16.0], "bor"));
         let mut head = Part::new("fej", Some("test".into()), [0.0, 2.0, 8.0]);
         head.cubes.push(Cube::plane([-2.0, 0.0, 0.0], [4.0, 4.0], "arc"));
-        EntityModel { parts: vec![head, body], animations: Vec::new() }
+        EntityModel { parts: vec![head, body], ..Default::default() }
     }
 
     #[test]

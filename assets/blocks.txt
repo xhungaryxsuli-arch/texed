@@ -6,6 +6,8 @@ dirt:       64, 0, 127, 63, normal
 grass_side: 128, 0, 191, 63, normal
 grass_top:  192, 0, 255, 63, normal
 gravel:     0, 64, 63, 127, normal, pom 2, depth 1.5
+log_bark:   128, 64, 159, 95, pom 3
+log_top:    160, 64, 191, 95, pom 4
 stone:      64, 64, 127, 127, normal, pom 3
 
 blocks:

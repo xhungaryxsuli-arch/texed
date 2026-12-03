@@ -12,6 +12,7 @@ pub struct BlockTable {
     material: Option<Image>,
     tiles: Vec<TileRect>,
     materials: Vec<TileMaterial>,
+    tile_ids: HashMap<String, TileId>,
     /// `BlockId` szerint indexelve; a 0. (levegő) helyén csak kitöltés van.
     blocks: Vec<[TileId; 6]>,
 }
@@ -32,6 +33,11 @@ impl BlockTable {
 
     pub fn tile(&self, tile: TileId) -> TileRect {
         self.tiles[tile.0 as usize]
+    }
+
+    /// Egy csempe azonosítója név szerint (`tiles:` a `blocks.txt`-ben).
+    pub fn tile_id(&self, name: &str) -> Option<TileId> {
+        self.tile_ids.get(name).copied()
     }
 
     /// Csempénként az anyag, a `tiles()` sorrendjében.
@@ -140,6 +146,7 @@ impl BlockTable {
                 material,
                 tiles: file.tiles.iter().map(|t| t.rect).collect(),
                 materials: file.tiles.iter().map(|t| t.material).collect(),
+                tile_ids: tile_ids.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
                 blocks,
             }),
             _ => Err(errors),

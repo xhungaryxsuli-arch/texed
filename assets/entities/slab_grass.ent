@@ -1,0 +1,17 @@
+(
+    kind: Prism,
+    parts: [
+        (
+            name: "prism",
+            pivot: (0.0, 0.0, 0.0),
+            cubes: [
+                (
+                    from: (0.0, 0.0, 0.0),
+                    size: (16.0, 8.0, 16.0),
+                    faces: (Some((texture: "grass_top")), Some((texture: "dirt")), Some((texture: "grass_side", rect: Some((0.0, 0.0, 64.0, 32.0)))), Some((texture: "grass_side", rect: Some((0.0, 0.0, 64.0, 32.0)))), Some((texture: "grass_side", rect: Some((0.0, 0.0, 64.0, 32.0)))), Some((texture: "grass_side", rect: Some((0.0, 0.0, 64.0, 32.0))))),
+                ),
+            ],
+        ),
+    ],
+    animations: [],
+)

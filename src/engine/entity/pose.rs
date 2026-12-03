@@ -119,7 +119,7 @@ mod tests {
     fn children_follow_parents() {
         let model = EntityModel {
             parts: vec![Part::new("kar", Some("test".into()), [0.0, 0.0, 2.0]), Part::new("test", None, [0.0, 10.0, 0.0])],
-            animations: Vec::new(),
+            ..Default::default()
         };
         let sk = Skeleton::new(&model).unwrap();
         assert_eq!(sk.order, [1, 0]);

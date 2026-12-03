@@ -280,7 +280,10 @@ impl eframe::App for App {
         });
         egui::Panel::left("sidebar").default_size(250.0).resizable(true).show(ui, |ui| sidebar::show(self, ui));
         if self.sidebar.is_entities() {
-            egui::Panel::bottom("timeline").default_size(230.0).min_size(150.0).resizable(true).show(ui, |ui| entity::timeline(self, ui));
+            let animated = self.entity.current.and_then(|i| self.project.content.entities.get(i)).is_none_or(|e| e.model.kind == f::engine::ModelKind::Entity);
+            if animated {
+                egui::Panel::bottom("timeline").default_size(230.0).min_size(150.0).resizable(true).show(ui, |ui| entity::timeline(self, ui));
+            }
             egui::Panel::right("entity_inspector").default_size(380.0).resizable(true).show(ui, |ui| {
                 egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| entity::inspector(self, ui));
             });
